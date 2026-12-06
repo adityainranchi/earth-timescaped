@@ -26,6 +26,9 @@
         <button data-mode="crust" aria-pressed="false">Crust only</button>
         <button data-mode="ocean" aria-pressed="false">Ocean only</button>
       </div>
+      <label class="relief">Height exaggeration <span id="relief-value"></span>
+        <input type="range" id="relief" min="1" max="40" step="1" value="20" aria-label="Height exaggeration">
+      </label>
       <label class="check"><input type="checkbox" id="toggle-borders" checked> Country borders</label>
       <label class="check"><input type="checkbox" id="toggle-boundaries" checked> Plate boundaries</label>
       <ul class="legend" id="boundary-legend">
@@ -61,15 +64,19 @@
   <button id="about-btn" class="panel">About &amp; sources</button>
   <dialog id="about">
     <h2>About this map</h2>
-    <p>Positions of plates, coastlines and continental crust come from the plate reconstruction model of
+    <p>Positions of plates and plate boundaries come from the plate reconstruction model of
       Müller et al. (2022), built on Merdith et al. (2021), computed with pyGPlates. Today's country borders
       are carried back in time with the plates they sit on.</p>
+    <p>Mountains, valleys and sea floor for each era come from the PALEOMAP PaleoDEMs (Scotese &amp; Wright 2018),
+      re-aligned onto the same plates. Heights are exaggerated so relief shows from space; use the slider to change it.
+      The elevation grid is 1° (about 110 km), so it shows mountain ranges, not individual peaks.</p>
     <p><strong>Future steps are a projection</strong>: each plate keeps moving the way it moved over the last
       10 million years. Real plates collide, bend and change direction, so treat these as one plausible scenario.</p>
     <h3>Sources</h3>
     <ul>
       <li>Müller, R.D. et al. (2022), <em>A tectonic-rules-based mantle reference frame since 1 billion years ago</em>, Solid Earth. Data: <a href="https://doi.org/10.5281/zenodo.10297173" target="_blank" rel="noopener">EarthByte Group</a>.</li>
       <li>Merdith, A.S. et al. (2021), <em>Extending full-plate tectonic models into deep time</em>, Earth-Science Reviews.</li>
+      <li>Scotese, C.R. &amp; Wright, N.M. (2018), <em>PALEOMAP Paleodigital Elevation Models (PaleoDEMs) for the Phanerozoic</em>, <a href="https://doi.org/10.5281/zenodo.5460860" target="_blank" rel="noopener">Zenodo</a>, CC BY 4.0.</li>
       <li>Country borders: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (India point of view edition, public domain).</li>
       <li>Globe: <a href="https://cesium.com/platform/cesiumjs/" target="_blank" rel="noopener">CesiumJS</a>. Reconstruction: <a href="https://www.gplates.org" target="_blank" rel="noopener">GPlates</a>.</li>
     </ul>
