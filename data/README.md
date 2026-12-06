@@ -17,6 +17,7 @@ Coordinates are lon/lat (WGS84), split at the dateline.
 - `elev_<step>.bin`: elevation in metres (Int16, little-endian) on a 0.5° grid, rows 90N→90S, columns 180W→180E; size and layout in `manifest.json` → `terrain`. Era-specific mountains, valleys and sea floor from the PALEOMAP PaleoDEMs, re-aligned onto the Müller et al. 2022 plates (see `tools/build_terrain.py`). Future steps carry today's DEM forward with the plates.
 - `plates_<step>.bin`: index into that step's plate table for each mesh vertex (Uint16, 1° grid), and `rot_<step>.bin`: rotation of each of those plates (Float32 quaternion x,y,z,w, present day to time t) for every 1 Myr between the neighbouring steps (`motion.t0`..`t1` in the manifest). The viewer uses these to slide between keyframes smoothly.
 - `magnetic.json`: time-averaged magnetic pole position over the mantle for every 1 Myr (Merdith et al. 2021 palaeomagnetic frame mapped into the Müller 2022 mantle frame via Africa, 0–1000 Ma), plus normal-polarity intervals 0–157.5 Ma from Gee & Kent (2007). Built by `tools/build_poles.py`.
+- `sky.json`: 2,851 stars brighter than magnitude 5.5 (RA, Dec, magnitude, B-V), 48 star names, constellation lines and label positions, from d3-celestial by Olaf Frohn (BSD-3-Clause, licence in `tools/d3-celestial-LICENSE.txt`). Built by `tools/build_sky.py`.
 - `tracks.json`: each country's centre at every step, for drawing its path.
 
 ## Rebuild

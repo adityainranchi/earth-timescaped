@@ -78,7 +78,7 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
 .relief span { color: var(--accent); font-weight: 600; }
 .relief input { width: 100%; accent-color: var(--accent); }
 
-#track-labels, #pole-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+#track-labels, #pole-labels, #sky-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
 .track-label { position: absolute; left: 0; top: 0; font-size: 12px; color: #fff; white-space: nowrap;
   text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
 .track-label.strong { font-size: 14px; font-weight: 600; }
@@ -129,3 +129,8 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
   #info { left: 8px; right: 8px; top: auto; bottom: 172px; width: auto; }
   .segmented button, .check, #selected-countries button { min-height: 36px; }
 }
+
+#sky-labels { z-index: 1; }
+.sky-label { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; }
+.sky-label.con { font: 600 11px/1 system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(140, 175, 230, 0.7); }
+.sky-label.star { font: 11px/1 system-ui, sans-serif; color: rgba(255, 244, 214, 0.85); }

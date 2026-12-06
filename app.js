@@ -557,6 +557,7 @@
     if (shown && shown.prims) placeBundle(shown);
     updateTrackMarkers();
     updateMagnetic(false);
+    updateSkyForTime();
     scene.requestRender();
     if (shown && shown.step === step && shown.key === settingsKey()) return;
     wantedLabel = step.label;
@@ -837,6 +838,116 @@
   });
   magToggle.addEventListener("change", () => { updateMagnetic(true); saveStateSoon(); });
 
+
+  // ---------- Stars and constellations ----------
+  // Real bright stars around the globe, turned to where they are in the sky right now (Earth's
+  // rotation from the clock), and tilted with Earth's spin axis in deep time.
+  const skyToggle = $("toggle-sky"), skyStatus = $("sky-status");
+  scene.skyBox.show = false;
+  const SKY_R = 2.0e8; // drawn this far from the camera, moved with it so there's no parallax
+  const skyPoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
+  const skyLines = scene.primitives.add(new Cesium.PolylineCollection());
+  const skyLayer = document.createElement("div");
+  skyLayer.id = "sky-labels";
+  document.body.appendChild(skyLayer);
+  let skyLabels = []; // { dir (Cartesian3, sky frame), el }
+  const skyRot = new Cesium.Matrix3();
+  const skyModel = new Cesium.Matrix4();
+  function bvColor(bv) {
+    // rough star colour from B-V index: blue-white (-0.3) .. white (0.3) .. orange-red (1.6+)
+    const t = Math.max(0, Math.min(1, (bv + 0.3) / 1.9));
+    const r = t < 0.35 ? 0.72 + t * 0.8 : 1;
+    const g = t < 0.35 ? 0.8 + t * 0.55 : 1 - (t - 0.35) * 0.55;
+    const b = t < 0.35 ? 1 : Math.max(0.35, 1 - (t - 0.35) * 1.1);
+    return new Cesium.Color(r, g, b, 1);
+  }
+  const unit = (ra, dec) => {
+    const a = Cesium.Math.toRadians(ra), d = Cesium.Math.toRadians(dec);
+    return new Cesium.Cartesian3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d));
+  };
+  fetch("data/sky.json").then((r) => r.json()).then((sky) => {
+    for (const [ra, dec, mag, bv] of sky.stars) {
+      const c = bvColor(bv);
+      c.alpha = Math.max(0.5, Math.min(1, 1.2 - mag * 0.12));
+      skyPoints.add({ position: Cesium.Cartesian3.multiplyByScalar(unit(ra, dec), SKY_R, new Cesium.Cartesian3()), pixelSize: Math.max(1.6, 6.5 - mag * 0.95), color: c });
+    }
+    const lineColor = Cesium.Color.fromCssColorString("#6f9bd8").withAlpha(0.32);
+    for (const [, segs] of sky.lines) for (const seg of segs) {
+      skyLines.add({ positions: seg.map(([ra, dec]) => Cesium.Cartesian3.multiplyByScalar(unit(ra, dec), SKY_R * 0.999, new Cesium.Cartesian3())), width: 1, material: Cesium.Material.fromType("Color", { color: lineColor }) });
+    }
+    for (const [, name, ra, dec, rank] of sky.constellations) {
+      if (rank > 2) continue;
+      const el = document.createElement("div");
+      el.className = "sky-label con";
+      el.textContent = name;
+      skyLayer.appendChild(el);
+      skyLabels.push({ dir: unit(ra, dec), el });
+    }
+    for (const [ra, dec, , name] of sky.names) {
+      const el = document.createElement("div");
+      el.className = "sky-label star";
+      el.textContent = name;
+      skyLayer.appendChild(el);
+      skyLabels.push({ dir: unit(ra, dec), el });
+    }
+    updateSky();
+  }).catch(() => {});
+
+  // Sky frame -> Earth-fixed frame for the current moment and era
+  function updateSky() {
+    const on = skyToggle.checked;
+    skyLines.show = on;
+    skyLayer.style.display = on ? "" : "none";
+    // Earth's daily turn (sidereal time) right now; precession is ignored (tiny on this scale)
+    const spin = Cesium.Transforms.computeTemeToPseudoFixedMatrix(Cesium.JulianDate.now(), new Cesium.Matrix3());
+    // In deep time the spin axis pointed elsewhere over the mantle: tilt the sky with it
+    let tilt = Cesium.Matrix3.IDENTITY;
+    if (magnetic && time > 0) {
+      const [plat, plon] = poleAt(time);
+      const axis = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(plon, plat, 0), new Cesium.Cartesian3());
+      const cross = Cesium.Cartesian3.cross(Cesium.Cartesian3.UNIT_Z, axis, new Cesium.Cartesian3());
+      const s = Cesium.Cartesian3.magnitude(cross);
+      if (s > 1e-6) {
+        const angle = Math.atan2(s, axis.z);
+        tilt = Cesium.Matrix3.fromQuaternion(Cesium.Quaternion.fromAxisAngle(Cesium.Cartesian3.normalize(cross, cross), angle), new Cesium.Matrix3());
+      }
+    }
+    Cesium.Matrix3.multiply(tilt, spin, skyRot);
+    if (!on) skyStatus.textContent = "";
+    else if (time > 0.5) skyStatus.innerHTML = `Shown as the stars look today. ${time >= 1000 ? "A billion" : fmt(time) + " million"} years ago they were in quite different places: the Sun and stars drift around the galaxy, so none of today's constellations existed.`;
+    else skyStatus.innerHTML = "The sky as it is right now, turning with the Earth. Look past the globe from any side to see which stars are behind it.";
+    scene.requestRender();
+  }
+  let skyEra = null;
+  function updateSkyForTime() {
+    const key = Math.round(time);
+    if (key !== skyEra) { skyEra = key; updateSky(); }
+  }
+  setInterval(updateSky, 60000);
+  skyToggle.addEventListener("change", () => { updateSky(); saveStateSoon(); });
+  // Keep the sky centred on the camera
+  scene.preRender.addEventListener(() => {
+    Cesium.Matrix4.fromRotationTranslation(skyRot, viewer.camera.positionWC, skyModel);
+    skyPoints.modelMatrix = skyModel;
+    skyLines.modelMatrix = skyModel;
+  });
+  const skyRay = new Cesium.Ray();
+  scene.postRender.addEventListener(() => {
+    if (!skyLabels.length || !skyToggle.checked) return;
+    const cam = viewer.camera.positionWC;
+    const w = new Cesium.Cartesian3();
+    for (const { dir, el } of skyLabels) {
+      Cesium.Matrix3.multiplyByVector(skyRot, dir, w);
+      skyRay.origin = cam; skyRay.direction = w;
+      const hidden = Cesium.IntersectionTests.rayEllipsoid(skyRay, Cesium.Ellipsoid.WGS84);
+      Cesium.Cartesian3.multiplyByScalar(w, SKY_R, w);
+      Cesium.Cartesian3.add(w, cam, w);
+      const win = !hidden && Cesium.SceneTransforms.worldToWindowCoordinates(scene, w, scratch);
+      el.style.display = win ? "block" : "none";
+      if (win) el.style.transform = `translate(${win.x + 6}px, ${win.y - 8}px)`;
+    }
+  });
+
   // ---------- Slider and play ----------
   let pending = null;
   ui.slider.addEventListener("input", () => {
@@ -1076,6 +1187,7 @@
     if (!ui.borders.checked) q.set("nb", "1");
     if (!ui.boundaries.checked) q.set("np", "1");
     if (!$("toggle-magnetic").checked) q.set("nm", "1");
+    if (!$("toggle-sky").checked) q.set("ns", "1");
     const c = viewer.camera.positionCartographic;
     if (c) q.set("v", [Cesium.Math.toDegrees(c.longitude).toFixed(2), Cesium.Math.toDegrees(c.latitude).toFixed(2), Math.round(c.height / 1000), Math.round(Cesium.Math.toDegrees(viewer.camera.heading)), Math.round(Cesium.Math.toDegrees(viewer.camera.pitch))].join(","));
     history.replaceState(null, "", `${location.pathname}?${q}`);
@@ -1100,6 +1212,7 @@
     if (x >= 1 && x <= 40) { exaggeration = x; ui.relief.value = String(x); ui.reliefValue.textContent = `${x}×`; }
     if (q.get("nb")) ui.borders.checked = false;
     if (q.get("nm")) $("toggle-magnetic").checked = false;
+    if (q.get("ns")) $("toggle-sky").checked = false;
     if (q.get("np")) { ui.boundaries.checked = false; ui.legend.style.display = "none"; }
     const v = (q.get("v") || "").split(",").map(Number);
     if (v.length === 5 && v.every(Number.isFinite)) {
