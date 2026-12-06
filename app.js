@@ -9,8 +9,6 @@
 
   const MANTLE_DEPTH = -7000; // metres; where removed crust or ocean is cut down to
   const PALETTE = ["#f2b84b", "#e8505b", "#3fb6a8", "#8f6fff", "#ff8c42", "#4ea3ff", "#d65db1", "#9bd14b"];
-  const BOUNDARY_COLORS = { ridge: "#ff5a4e", subduction: "#4ea3ff", transform: "#7be08a", other: "rgba(220,220,220,0.55)" };
-  const MANTLE_RGB = [92, 28, 12];
 
   // ---------- Viewer ----------
   const viewer = new Cesium.Viewer("globe", {
@@ -30,6 +28,9 @@
   const scene = viewer.scene;
   window.__viewer = viewer;
   scene.globe.show = false; // our own crust mesh replaces the globe surface
+  // Only redraw when something changes (camera, step, selection), not 60 times a second.
+  scene.requestRenderMode = true;
+  scene.maximumRenderTimeChange = Infinity;
   scene.fog.enabled = false;
   scene.highDynamicRange = false;
   scene.screenSpaceCameraController.minimumZoomDistance = 400000;
@@ -66,7 +67,8 @@
   });
   viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(70, 15, 22000000) });
   const maxTex = scene.context._gl.getParameter(scene.context._gl.MAX_TEXTURE_SIZE);
-  const TEX_W = Math.min(4096, maxTex);
+  const small = Math.min(window.innerWidth, window.innerHeight) < 700;
+  const TEX_W = Math.min(small ? 2048 : 4096, maxTex);
   const TEX_H = TEX_W / 2;
 
   // ---------- UI ----------
@@ -92,6 +94,7 @@
   let current = null; // { step, data }
   let crust = null; // the mesh primitive on screen
   const dataCache = new Map();
+  const loaded = new Map(); // step label -> data, for freeing big canvases
 
   // ---------- Timeline ----------
   ui.slider.max = String(steps.length - 1);
@@ -117,6 +120,8 @@
         json("countries"),
         json("boundaries"),
       ]).then(([elev, countries, boundaries]) => {
+        const data = { elev, countries, boundaries, static: {} };
+        loaded.set(step.label, data);
         // Bounding boxes for fast click lookup
         for (const f of countries.features) {
           let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
@@ -125,156 +130,93 @@
           }
           f.bbox = [x0, y0, x1, y1];
         }
-        return { elev, countries, boundaries, base: {} };
+        return data;
       }));
     }
     return dataCache.get(step.label);
   }
 
   // ---------- Terrain helpers ----------
-  const isCrust = (e) => e >= -1500; // continents plus their shelves
   function shownHeight(e) {
-    if (mode === "crust" && !isCrust(e)) return MANTLE_DEPTH;
-    if (mode === "ocean" && e >= 0) return MANTLE_DEPTH;
-    return e;
-  }
-  function elevAt(data, lon, lat) {
-    const x = Math.round((lon - T.west) / T.resolutionDegrees);
-    const y = Math.round((T.north - lat) / T.resolutionDegrees);
-    return data.elev[Math.min(T.height - 1, Math.max(0, y)) * T.width + Math.min(T.width - 1, Math.max(0, x))];
+    return EarthPaint.isRemoved(mode, e) ? MANTLE_DEPTH : e;
   }
 
-  // Hypsometric colours
-  const OCEAN_STOPS = [[-7000, [8, 24, 58]], [-4500, [18, 52, 104]], [-2500, [34, 92, 158]], [-200, [72, 150, 204]], [0, [140, 206, 226]]];
-  const LAND_STOPS = [[0, [86, 128, 70]], [400, [126, 150, 84]], [1200, [176, 160, 108]], [2500, [150, 114, 80]], [4000, [128, 104, 92]], [5500, [236, 234, 230]]];
-  function ramp(stops, v) {
-    if (v <= stops[0][0]) return stops[0][1];
-    for (let i = 1; i < stops.length; i++) {
-      if (v <= stops[i][0]) {
-        const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (v - a) / (b - a);
-        return [ca[0] + (cb[0] - ca[0]) * f, ca[1] + (cb[1] - ca[1]) * f, ca[2] + (cb[2] - ca[2]) * f];
-      }
+  // ---------- Surface texture ----------
+  // The heavy painting (colours, hill shade, borders, plate boundaries) runs in a
+  // worker when the browser supports OffscreenCanvas, so the page never freezes.
+  const worker = typeof OffscreenCanvas !== "undefined" && window.Worker ? new Worker("paint-worker.js") : null;
+  let jobId = 0;
+  const jobs = new Map();
+  if (worker) {
+    worker.onmessage = (e) => {
+      const job = jobs.get(e.data.id);
+      jobs.delete(e.data.id);
+      if (!job) return;
+      if (e.data.error) job.reject(new Error(e.data.error));
+      else job.resolve(e.data.bitmap);
+    };
+  }
+  const staticKey = () => `${mode}|${ui.borders.checked}|${ui.boundaries.checked}`;
+
+  async function staticLayer(step, data) {
+    const key = staticKey();
+    data.static = data.static || {};
+    if (!data.static[key]) {
+      const opts = { T, mode, borders: ui.borders.checked, showBoundaries: ui.boundaries.checked, texW: TEX_W };
+      data.static = {
+        [key]: worker
+          ? new Promise((resolve, reject) => {
+              const id = ++jobId;
+              jobs.set(id, { resolve, reject });
+              const url = (k) => (step.files[k] ? new URL(`data/${step.files[k]}`, location.href).href : null);
+              worker.postMessage({ id, urls: { elevation: url("elevation"), countries: url("countries"), boundaries: url("boundaries") }, ...opts });
+            })
+          : Promise.resolve(EarthPaint.paintStatic({ ...opts, elev: data.elev, countries: data.countries, boundaries: data.boundaries }, (w, h) => {
+              const c = document.createElement("canvas");
+              c.width = w; c.height = h;
+              return c;
+            })),
+      };
     }
-    return stops[stops.length - 1][1];
+    return data.static[key];
   }
 
-  // Colour + hill-shade image at grid resolution, scaled up to the texture size.
-  function baseTexture(data) {
-    if (data.base[mode]) return data.base[mode];
-    const { width: w, height: h } = T;
-    const img = new ImageData(w, h);
-    const e = data.elev;
-    for (let y = 0; y < h; y++) {
-      const lat = T.north - y * T.resolutionDegrees;
-      const kx = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        const v = e[i];
-        const removed = (mode === "crust" && !isCrust(v)) || (mode === "ocean" && v >= 0);
-        let c;
-        if (removed) c = MANTLE_RGB;
-        else c = v < 0 ? ramp(OCEAN_STOPS, v) : ramp(LAND_STOPS, v);
-        // Hill shading from the north-west
-        const xl = e[y * w + Math.max(0, x - 1)], xr = e[y * w + Math.min(w - 1, x + 1)];
-        const yu = e[Math.max(0, y - 1) * w + x], yd = e[Math.min(h - 1, y + 1) * w + x];
-        const dzdx = (xr - xl) / (2 * kx), dzdy = (yd - yu) / 2;
-        const shade = removed ? 1 : Math.max(0.55, Math.min(1.35, 1 + (-dzdx - dzdy) * (v < 0 ? 0.00025 : 0.0007)));
-        img.data[i * 4] = Math.min(255, c[0] * shade);
-        img.data[i * 4 + 1] = Math.min(255, c[1] * shade);
-        img.data[i * 4 + 2] = Math.min(255, c[2] * shade);
-        img.data[i * 4 + 3] = 255;
-      }
-    }
-    const small = document.createElement("canvas");
-    small.width = w; small.height = h;
-    small.getContext("2d").putImageData(img, 0, 0);
-    const big = document.createElement("canvas");
-    big.width = TEX_W; big.height = TEX_H;
-    const ctx = big.getContext("2d");
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(small, 0, 0, TEX_W, TEX_H);
-    data.base[mode] = big;
-    return big;
-  }
-
-  const px = (lon) => ((lon + 180) / 360) * TEX_W;
-  const py = (lat) => ((90 - lat) / 180) * TEX_H;
-  function tracePolygon(ctx, ring) {
-    ctx.moveTo(px(ring[0][0]), py(ring[0][1]));
-    for (let i = 1; i < ring.length; i++) ctx.lineTo(px(ring[i][0]), py(ring[i][1]));
-    ctx.closePath();
-  }
-
-  // Base image + borders + highlighted countries + plate boundaries
-  function composeTexture(data) {
+  async function composeTexture(step, data) {
+    const base = await staticLayer(step, data);
     const canvas = document.createElement("canvas");
     canvas.width = TEX_W; canvas.height = TEX_H;
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(baseTexture(data), 0, 0);
-    const scale = TEX_W / 4096;
-    const showCountries = mode !== "ocean";
-
-    if (showCountries && ui.borders.checked) {
-      ctx.beginPath();
-      for (const f of data.countries.features) for (const poly of f.geometry.coordinates) tracePolygon(ctx, poly[0]);
-      ctx.strokeStyle = "rgba(30, 24, 16, 0.45)";
-      ctx.lineWidth = 1.1 * scale;
-      ctx.stroke();
-    }
-    if (showCountries) {
-      for (const f of data.countries.features) {
-        const css = selected.get(f.properties.id);
-        if (!css) continue;
-        ctx.beginPath();
-        for (const poly of f.geometry.coordinates) tracePolygon(ctx, poly[0]);
-        // Fill only: countries are split into pieces along plate edges, and
-        // stroking every piece would draw those internal edges too.
-        ctx.globalAlpha = 0.6;
-        ctx.fillStyle = css;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-    }
-    if (data.boundaries && mode !== "crust" && ui.boundaries.checked) {
-      ctx.lineCap = "round";
-      for (const f of data.boundaries.features) {
-        const g = f.geometry;
-        const lines = g.type === "LineString" ? [g.coordinates] : g.coordinates;
-        ctx.beginPath();
-        for (const line of lines) {
-          ctx.moveTo(px(line[0][0]), py(line[0][1]));
-          for (let i = 1; i < line.length; i++) ctx.lineTo(px(line[i][0]), py(line[i][1]));
-        }
-        ctx.strokeStyle = BOUNDARY_COLORS[f.properties.type] || BOUNDARY_COLORS.other;
-        ctx.lineWidth = (f.properties.type === "other" ? 2 : 3.5) * scale;
-        ctx.stroke();
-      }
-    }
+    ctx.drawImage(base, 0, 0);
+    if (selected.size && mode !== "ocean") EarthPaint.paintSelection(ctx, data.countries, selected, TEX_W);
     return canvas;
   }
 
-  // The 3D crust: one vertex per grid node, raised by elevation × exaggeration.
+  // The 3D crust: a 1-degree mesh (the resolution of the source elevation data),
+  // each vertex raised by elevation × exaggeration.
+  const MESH_STRIDE = Math.max(1, Math.round(1 / T.resolutionDegrees));
   function buildMesh(data) {
-    const { width: w, height: h } = T;
-    const n = w * h;
+    const xs = [], ys = [];
+    for (let x = 0; x < T.width; x += MESH_STRIDE) xs.push(x);
+    if (xs[xs.length - 1] !== T.width - 1) xs.push(T.width - 1);
+    for (let y = 0; y < T.height; y += MESH_STRIDE) ys.push(y);
+    if (ys[ys.length - 1] !== T.height - 1) ys.push(T.height - 1);
+    const w = xs.length, h = ys.length, n = w * h;
     const positions = new Float64Array(n * 3);
     const st = new Float32Array(n * 2);
     const ellipsoid = Cesium.Ellipsoid.WGS84;
     const carto = new Cesium.Cartographic();
     const out = new Cesium.Cartesian3();
-    for (let y = 0; y < h; y++) {
-      const lat = T.north - y * T.resolutionDegrees;
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        const lon = T.west + x * T.resolutionDegrees;
-        carto.longitude = Cesium.Math.toRadians(lon);
-        carto.latitude = Cesium.Math.toRadians(lat);
-        carto.height = shownHeight(data.elev[i]) * exaggeration;
+    for (let j = 0; j < h; j++) {
+      const gy = ys[j];
+      carto.latitude = Cesium.Math.toRadians(T.north - gy * T.resolutionDegrees);
+      for (let i = 0; i < w; i++) {
+        const gx = xs[i], k = j * w + i;
+        carto.longitude = Cesium.Math.toRadians(T.west + gx * T.resolutionDegrees);
+        carto.height = shownHeight(data.elev[gy * T.width + gx]) * exaggeration;
         ellipsoid.cartographicToCartesian(carto, out);
-        positions[i * 3] = out.x; positions[i * 3 + 1] = out.y; positions[i * 3 + 2] = out.z;
-        st[i * 2] = x / (w - 1);
-        st[i * 2 + 1] = 1 - y / (h - 1);
+        positions[k * 3] = out.x; positions[k * 3 + 1] = out.y; positions[k * 3 + 2] = out.z;
+        st[k * 2] = gx / (T.width - 1);
+        st[k * 2 + 1] = 1 - gy / (T.height - 1);
       }
     }
     const indices = new Uint32Array((w - 1) * (h - 1) * 6);
@@ -297,30 +239,88 @@
     });
   }
 
-  function render() {
-    if (!current) return;
-    const data = current.data;
-    const prim = new Cesium.Primitive({
-      geometryInstances: new Cesium.GeometryInstance({ geometry: buildMesh(data), id: "crust" }),
-      appearance: new Cesium.MaterialAppearance({
-        material: Cesium.Material.fromType("Image", { image: composeTexture(data) }),
-        flat: true,
-        faceForward: false,
-        closed: true,
-        materialSupport: Cesium.MaterialAppearance.MaterialSupport.TEXTURED,
-      }),
-      asynchronous: false,
-      compressVertices: false,
+  // One ready-to-show 3D primitive per time step, kept for the current step and its
+  // neighbours so moving the slider by a step or two is instant.
+  const prims = new Map(); // step label -> { prim, key } or { pending, key }
+  let selectionVersion = 0;
+  const settingsKey = () => `${staticKey()}|${exaggeration}|${selectionVersion}`;
+
+  function ensurePrimitive(step, data) {
+    const key = settingsKey();
+    const have = prims.get(step.label);
+    if (have && have.key === key) return have.pending || Promise.resolve(have.prim);
+    const pending = composeTexture(step, data).then((texture) => {
+      const entry = prims.get(step.label);
+      if (!entry || entry.key !== key) return null; // settings changed meanwhile
+      const prim = new Cesium.Primitive({
+        geometryInstances: new Cesium.GeometryInstance({ geometry: buildMesh(data), id: "crust" }),
+        appearance: new Cesium.MaterialAppearance({
+          material: Cesium.Material.fromType("Image", { image: texture }),
+          flat: true,
+          faceForward: false,
+          closed: true,
+          materialSupport: Cesium.MaterialAppearance.MaterialSupport.TEXTURED,
+        }),
+        asynchronous: false,
+        compressVertices: false,
+        show: false,
+      });
+      scene.primitives.add(prim);
+      if (have && have.prim) scene.primitives.remove(have.prim);
+      prims.set(step.label, { prim, key });
+      return prim;
     });
-    scene.primitives.add(prim);
-    if (crust) scene.primitives.remove(crust);
-    crust = prim;
-    drawTracks();
+    prims.set(step.label, { pending, key, prim: have && have.prim });
+    return pending;
   }
 
-  // Cheaper refresh when only the painted overlays change
+  function evictFar(index) {
+    for (const [label, data] of loaded) {
+      const i = steps.findIndex((s) => s.label === label);
+      if (Math.abs(i - index) > 2) data.static = {};
+    }
+    for (const [label, entry] of prims) {
+      const i = steps.findIndex((s) => s.label === label);
+      if (Math.abs(i - index) > 2) {
+        if (entry.prim) scene.primitives.remove(entry.prim);
+        prims.delete(label);
+      }
+    }
+  }
+
+  let renderToken = 0;
+  async function render() {
+    if (!current) return;
+    const token = ++renderToken;
+    const { step, data } = current;
+    const prim = await ensurePrimitive(step, data);
+    if (token !== renderToken || !prim || prim.isDestroyed()) return;
+    for (const entry of prims.values()) if (entry.prim && !entry.prim.isDestroyed()) entry.prim.show = entry.prim === prim;
+    crust = prim;
+    drawTracks();
+    scene.requestRender();
+    scheduleWarmup();
+    window.__rendered = performance.now();
+  }
+
   function repaint() {
     render();
+  }
+
+  // Prepare neighbouring steps (data, texture and mesh) in the background.
+  let warmToken = 0;
+  function scheduleWarmup() {
+    const token = ++warmToken;
+    const index = steps.indexOf(current.step);
+    const order = [index + 1, index - 1, index + 2, index - 2].filter((j) => j >= 0 && j < steps.length);
+    const next = () => {
+      if (token !== warmToken || !order.length) return;
+      const j = order.shift();
+      loadData(steps[j])
+        .then((data) => (token === warmToken ? ensurePrimitive(steps[j], data) : null))
+        .then(() => setTimeout(next, 50));
+    };
+    setTimeout(next, 100);
   }
 
   // ---------- Tracks (country paths through time) ----------
@@ -355,6 +355,7 @@
   });
 
   function drawTracks() {
+    scene.requestRender();
     trackLines.removeAll(); trackPoints.removeAll(); trackLabels.removeAll();
     if (!ui.tracks.checked || !current) return;
     const lift = 9000 * exaggeration * 0.35 + 30000;
@@ -395,16 +396,32 @@
     const step = steps[index];
     wanted = step.label;
     ui.label.innerHTML = describe(step);
-    const loadingTimer = setTimeout(() => (ui.loading.style.display = "block"), 250);
+    const loadingTimer = setTimeout(() => (ui.loading.style.display = "block"), 300);
     const data = await loadData(step);
-    clearTimeout(loadingTimer);
-    ui.loading.style.display = "none";
-    if (wanted !== step.label) return; // user moved on
-    current = { step, data };
-    render();
-    [index - 1, index + 1].forEach((j) => steps[j] && loadData(steps[j]));
+    if (wanted === step.label) {
+      current = { step, data };
+      await render();
+      evictFar(index);
+    }
+    if (wanted === step.label) {
+      clearTimeout(loadingTimer);
+      ui.loading.style.display = "none";
+    } else clearTimeout(loadingTimer);
   }
-  ui.slider.addEventListener("input", () => showStep(Number(ui.slider.value)));
+  // Update the label at once, but draw at most once per animation frame while dragging.
+  let pendingIndex = null;
+  ui.slider.addEventListener("input", () => {
+    const index = Number(ui.slider.value);
+    ui.label.innerHTML = describe(steps[index]);
+    if (pendingIndex === null) {
+      requestAnimationFrame(() => {
+        const i = pendingIndex;
+        pendingIndex = null;
+        showStep(i);
+      });
+    }
+    pendingIndex = index;
+  });
 
   let timer = null;
   ui.play.addEventListener("click", () => {
@@ -458,7 +475,7 @@
       const li = document.createElement("li");
       const color = document.createElement("input");
       color.type = "color"; color.value = css; color.title = "Change colour";
-      color.addEventListener("input", () => { selected.set(cid, color.value); repaint(); });
+      color.addEventListener("input", () => { selected.set(cid, color.value); selectionVersion++; repaint(); });
       const name = document.createElement("span");
       name.className = "name"; name.textContent = countryName[cid] || cid;
       const fly = document.createElement("button");
@@ -476,10 +493,12 @@
     if (selected.has(cid)) return;
     const used = new Set(selected.values());
     selected.set(cid, PALETTE.find((c) => !used.has(c)) || PALETTE[selected.size % PALETTE.length]);
+    selectionVersion++;
     renderSelected(); repaint();
   }
   function removeCountry(cid) {
     selected.delete(cid);
+    selectionVersion++;
     renderSelected(); repaint();
   }
   function flyTo(cid) {

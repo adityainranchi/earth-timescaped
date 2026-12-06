@@ -22,7 +22,7 @@ STEP = 10
 MAX_AGE = 100
 FUTURE_MAX = 50
 STAGE = 10.0  # Myr window used to extrapolate future motion
-DECIMALS = 3
+DECIMALS = 2
 
 model_dir, countries_path, out_dir = sys.argv[1:4]
 os.makedirs(out_dir, exist_ok=True)
@@ -143,10 +143,23 @@ def to_geojson_geoms(geometry):
     return out
 
 
+SIMPLIFY = 0.04  # degrees; output polygons are simplified for fast drawing on the web
+
+
+def simplify_ring(ring):
+    if len(ring) < 8:
+        return ring
+    poly = Polygon(ring).simplify(SIMPLIFY, preserve_topology=True)
+    if poly.is_empty or not isinstance(poly, Polygon):
+        return ring
+    out = [[r(x), r(y)] for x, y in poly.exterior.coords]
+    return out if len(out) >= 4 else ring
+
+
 def merge(geoms):
     kinds = {k for k, _ in geoms}
     if kinds == {"Polygon"}:
-        return {"type": "MultiPolygon", "coordinates": [c for _, c in geoms]}
+        return {"type": "MultiPolygon", "coordinates": [[simplify_ring(c[0])] for _, c in geoms]}
     if kinds == {"LineString"}:
         return {"type": "MultiLineString", "coordinates": [c for _, c in geoms]}
     raise ValueError(kinds)

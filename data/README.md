@@ -29,6 +29,6 @@ python build_terrain.py <muller2022 model folder> <PALEOMAP_Global_Plate_Model f
 
 ## Sources and credits (must be shown on the site)
 - Plate model: Müller, R.D. et al. (2022), "A tectonic-rules-based mantle reference frame since 1 billion years ago", Solid Earth. Built on Merdith, A.S. et al. (2021), Earth-Science Reviews. Data: https://doi.org/10.5281/zenodo.10297173 (EarthByte Group).
-- Country borders: Natural Earth 1:10m Admin 0 Countries, India point-of-view edition (`ne_10m_admin_0_countries_ind`, public domain), simplified to 0.02°. https://www.naturalearthdata.com
+- Country borders: Natural Earth 1:10m Admin 0 Countries, India point-of-view edition (`ne_10m_admin_0_countries_ind`, public domain), simplified (tools/prepare_countries.py, 0.04°, islands under ~250 km² dropped). https://www.naturalearthdata.com
 - Paleo-elevation: Scotese, C.R. & Wright, N.M. (2018), PALEOMAP Paleodigital Elevation Models (PaleoDEMs) for the Phanerozoic, v2, https://doi.org/10.5281/zenodo.5460860 (CC BY 4.0), with the PALEOMAP plate model (Scotese 2016) used only to re-align them.
 - Processing: pyGPlates (GPlates project).
