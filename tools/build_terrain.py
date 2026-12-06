@@ -15,6 +15,11 @@ Future steps carry today's DEM forward with the same plate extrapolation as buil
 
 Output: elev_<label>.bin, Int16 little-endian metres, RES-degree grid, rows from 90N to
 90S, columns from 180W to 180E (inclusive), plus a "terrain" block in manifest.json.
+
+For smooth sliding between keyframes it also writes, per keyframe, plates_<label>.bin
+(Uint16 index of the plate under every mesh vertex, mesh = every MESH_STRIDE-th grid
+node) and one rotations.bin: Float32 unit quaternions [plate][time][x, y, z, w] taking
+present-day positions to each whole Myr from -FUTURE_MAX to MAX_AGE.
 """
 import glob
 import json
@@ -27,6 +32,9 @@ import pygplates
 
 RES = 0.5
 STAGE = 10.0
+MESH_STRIDE = 2  # mesh = 1 degree
+MAX_AGE = 100
+FUTURE_MAX = 50
 
 muller_dir, paleomap_dir, dem_path, data_dir = sys.argv[1:5]
 
@@ -105,6 +113,7 @@ def build(t):
     dem_age = max(t, 0)
     parts = [muller_partitioner(t, m_cont), muller_partitioner(t, m_static)]
     rot_cache, prot_cache = {}, {}
+    plate_grid = np.zeros(LAT.size, dtype=np.int64)
     src_lon = LON.copy().ravel()
     src_lat = LAT.copy().ravel()
     flat_lat, flat_lon = LAT.ravel(), LON.ravel()
@@ -114,6 +123,7 @@ def build(t):
         if hit is None:
             continue
         pid = hit.get_feature().get_reconstruction_plate_id()
+        plate_grid[i] = pid
         if pid not in rot_cache:
             if t >= 0:
                 rot_cache[pid] = m_rot.get_rotation(float(t), pid).get_inverse()
@@ -133,21 +143,71 @@ def build(t):
         qp = prot_cache[ppid] * p0
         src_lat[i], src_lon[i] = qp.to_lat_lon()
     elev = sample(dem_age, src_lon, src_lat).reshape(H, W)
-    return np.clip(np.round(elev), -11000, 9000).astype("<i2")
+    return np.clip(np.round(elev), -11000, 9000).astype("<i2"), plate_grid.reshape(H, W)
 
 
 manifest_path = os.path.join(data_dir, "manifest.json")
 with open(manifest_path) as fh:
     manifest = json.load(fh)
+plate_grids = {}
 for step in manifest["steps"]:
     t = step["time"]
     if t > 0 and t not in dems:
         raise SystemExit(f"No PaleoDEM for {t} Ma")
-    elev = build(t)
+    elev, plates = build(t)
     name = f"elev_{step['label']}.bin"
     elev.tofile(os.path.join(data_dir, name))
     step["files"]["elevation"] = name
+    plate_grids[step["label"]] = plates[::MESH_STRIDE, ::MESH_STRIDE]
     print(step["label"], int(elev.min()), int(elev.max()), flush=True)
+
+# ---- Plate motion for smooth sliding ----
+plate_ids = sorted({0} | {int(p) for g in plate_grids.values() for p in np.unique(g)})
+index_of = {pid: i for i, pid in enumerate(plate_ids)}
+for step in manifest["steps"]:
+    g = plate_grids[step["label"]]
+    idx = np.vectorize(index_of.get)(g).astype("<u2")
+    name = f"plates_{step['label']}.bin"
+    idx.tofile(os.path.join(data_dir, name))
+    step["files"]["plates"] = name
+
+times = list(range(-FUTURE_MAX, MAX_AGE + 1))
+
+
+def quaternion(rot):
+    if rot.represents_identity_rotation():
+        return (0.0, 0.0, 0.0, 1.0)
+    pole, angle = rot.get_euler_pole_and_angle()
+    x, y, z = pole.to_xyz()
+    s_ = np.sin(angle / 2)
+    return (x * s_, y * s_, z * s_, np.cos(angle / 2))
+
+
+quats = np.zeros((len(plate_ids), len(times), 4), dtype="<f4")
+for i, pid in enumerate(plate_ids):
+    prev = None
+    for j, t in enumerate(times):
+        if pid == 0:
+            q = (0.0, 0.0, 0.0, 1.0)
+        elif t >= 0:
+            q = quaternion(m_rot.get_rotation(float(t), pid))
+        else:
+            q = quaternion(future_rotation(pid, -t))
+        q = np.array(q)
+        if prev is not None and np.dot(q, prev) < 0:
+            q = -q  # keep neighbouring quaternions on the same side for smooth interpolation
+        quats[i, j] = q
+        prev = q
+quats.tofile(os.path.join(data_dir, "rotations.bin"))
+manifest["motion"] = {
+    "plates": plate_ids,
+    "times": [times[0], times[-1]],
+    "rotations": "rotations.bin",
+    "meshStride": MESH_STRIDE,
+    "meshWidth": int(plate_grids[manifest["steps"][0]["label"]].shape[1]),
+    "meshHeight": int(plate_grids[manifest["steps"][0]["label"]].shape[0]),
+}
+print("plates", len(plate_ids))
 
 manifest["terrain"] = {
     "format": "int16le",

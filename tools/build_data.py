@@ -18,7 +18,8 @@ import pygplates
 from shapely import STRtree, make_valid
 from shapely.geometry import Polygon, shape
 
-STEP = 10
+STEP = 5  # past keyframes (the PaleoDEMs come every 5 Myr)
+FUTURE_STEP = 10
 MAX_AGE = 100
 FUTURE_MAX = 50
 STAGE = 10.0  # Myr window used to extrapolate future motion
@@ -248,7 +249,7 @@ def plate_boundaries(time):
 
 
 manifest = {"model": "Müller et al. 2022 (mantle reference frame)", "steps": []}
-times = list(range(-FUTURE_MAX, 0, STEP)) + list(range(0, MAX_AGE + 1, STEP))
+times = list(range(-FUTURE_MAX, 0, FUTURE_STEP)) + list(range(0, MAX_AGE + 1, STEP))
 for t in sorted(times, key=lambda x: -x):  # 100 Ma .. 0 .. -50 (future)
     label = f"{t}Ma" if t >= 0 else f"plus{-t}Myr"
     if t >= 0:
