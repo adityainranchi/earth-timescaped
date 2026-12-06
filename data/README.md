@@ -1,0 +1,29 @@
+# EarthTimescaped data (step 1)
+
+Static GeoJSON slices for the globe viewer. No backend needed: the site loads these files directly.
+
+## Time steps
+- Past: every 10 Myr from 100 Ma to today (`100Ma` ... `0Ma`), reconstructed with pyGPlates.
+- Future: `plus10Myr` ... `plus50Myr`. A **projection**: each plate keeps moving the way it moved over the last 10 Myr. Countries move as one block with their main plate. Collisions are not modelled, so in the far future some landmasses overlap (for example India slides under China's outline).
+
+## Files per step (see `manifest.json`)
+- `countries_<step>.geojson`: today's countries carried back/forward in time. Property `id` = ISO-style code (Natural Earth `ADM0_A3`). Countries that sit on more than one plate are split into pieces that move with their own plate.
+- `coastlines_<step>.geojson`: the model's coastlines.
+- `continents_<step>.geojson`: continental crust (includes submerged shelves), i.e. the "crust" layer.
+- `boundaries_<step>.geojson` (past only): plate boundaries, property `type` = `ridge`, `subduction`, `transform` or `other`.
+- 248 countries and territories, borders as shown on India's official maps (all of Jammu & Kashmir and Ladakh inside India). Parts of a country on another plate move with that plate, so in the deep past northern Ladakh travels with Asia.
+- `countries_index.json`: list of countries (`id`, `name`, `continent`) for the picker.
+
+Coordinates are lon/lat (WGS84), split at the dateline.
+
+## Rebuild
+```
+pip install pygplates shapely
+# convert ne_10m_admin_0_countries_ind.shp to GeoJSON, simplified 0.02 deg (geopandas)
+python build_data.py <muller2022 model folder> countries_ind.geojson out/
+```
+
+## Sources and credits (must be shown on the site)
+- Plate model: Müller, R.D. et al. (2022), "A tectonic-rules-based mantle reference frame since 1 billion years ago", Solid Earth. Built on Merdith, A.S. et al. (2021), Earth-Science Reviews. Data: https://doi.org/10.5281/zenodo.10297173 (EarthByte Group).
+- Country borders: Natural Earth 1:10m Admin 0 Countries, India point-of-view edition (`ne_10m_admin_0_countries_ind`, public domain), simplified to 0.02°. https://www.naturalearthdata.com
+- Processing: pyGPlates (GPlates project).

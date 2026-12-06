@@ -1,0 +1,176 @@
+{
+ "model": "Müller et al. 2022 (mantle reference frame)",
+ "steps": [
+  {
+   "time": 100,
+   "label": "100Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_100Ma.geojson",
+    "coastlines": "coastlines_100Ma.geojson",
+    "continents": "continents_100Ma.geojson",
+    "boundaries": "boundaries_100Ma.geojson"
+   }
+  },
+  {
+   "time": 90,
+   "label": "90Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_90Ma.geojson",
+    "coastlines": "coastlines_90Ma.geojson",
+    "continents": "continents_90Ma.geojson",
+    "boundaries": "boundaries_90Ma.geojson"
+   }
+  },
+  {
+   "time": 80,
+   "label": "80Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_80Ma.geojson",
+    "coastlines": "coastlines_80Ma.geojson",
+    "continents": "continents_80Ma.geojson",
+    "boundaries": "boundaries_80Ma.geojson"
+   }
+  },
+  {
+   "time": 70,
+   "label": "70Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_70Ma.geojson",
+    "coastlines": "coastlines_70Ma.geojson",
+    "continents": "continents_70Ma.geojson",
+    "boundaries": "boundaries_70Ma.geojson"
+   }
+  },
+  {
+   "time": 60,
+   "label": "60Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_60Ma.geojson",
+    "coastlines": "coastlines_60Ma.geojson",
+    "continents": "continents_60Ma.geojson",
+    "boundaries": "boundaries_60Ma.geojson"
+   }
+  },
+  {
+   "time": 50,
+   "label": "50Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_50Ma.geojson",
+    "coastlines": "coastlines_50Ma.geojson",
+    "continents": "continents_50Ma.geojson",
+    "boundaries": "boundaries_50Ma.geojson"
+   }
+  },
+  {
+   "time": 40,
+   "label": "40Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_40Ma.geojson",
+    "coastlines": "coastlines_40Ma.geojson",
+    "continents": "continents_40Ma.geojson",
+    "boundaries": "boundaries_40Ma.geojson"
+   }
+  },
+  {
+   "time": 30,
+   "label": "30Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_30Ma.geojson",
+    "coastlines": "coastlines_30Ma.geojson",
+    "continents": "continents_30Ma.geojson",
+    "boundaries": "boundaries_30Ma.geojson"
+   }
+  },
+  {
+   "time": 20,
+   "label": "20Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_20Ma.geojson",
+    "coastlines": "coastlines_20Ma.geojson",
+    "continents": "continents_20Ma.geojson",
+    "boundaries": "boundaries_20Ma.geojson"
+   }
+  },
+  {
+   "time": 10,
+   "label": "10Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_10Ma.geojson",
+    "coastlines": "coastlines_10Ma.geojson",
+    "continents": "continents_10Ma.geojson",
+    "boundaries": "boundaries_10Ma.geojson"
+   }
+  },
+  {
+   "time": 0,
+   "label": "0Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_0Ma.geojson",
+    "coastlines": "coastlines_0Ma.geojson",
+    "continents": "continents_0Ma.geojson",
+    "boundaries": "boundaries_0Ma.geojson"
+   }
+  },
+  {
+   "time": -10,
+   "label": "plus10Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus10Myr.geojson",
+    "coastlines": "coastlines_plus10Myr.geojson",
+    "continents": "continents_plus10Myr.geojson"
+   }
+  },
+  {
+   "time": -20,
+   "label": "plus20Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus20Myr.geojson",
+    "coastlines": "coastlines_plus20Myr.geojson",
+    "continents": "continents_plus20Myr.geojson"
+   }
+  },
+  {
+   "time": -30,
+   "label": "plus30Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus30Myr.geojson",
+    "coastlines": "coastlines_plus30Myr.geojson",
+    "continents": "continents_plus30Myr.geojson"
+   }
+  },
+  {
+   "time": -40,
+   "label": "plus40Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus40Myr.geojson",
+    "coastlines": "coastlines_plus40Myr.geojson",
+    "continents": "continents_plus40Myr.geojson"
+   }
+  },
+  {
+   "time": -50,
+   "label": "plus50Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus50Myr.geojson",
+    "coastlines": "coastlines_plus50Myr.geojson",
+    "continents": "continents_plus50Myr.geojson"
+   }
+  }
+ ]
+}

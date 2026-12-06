@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Earth Timescaped: 100 million years of moving continents</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="cesium/Widgets/widgets.css">
+  <link rel="stylesheet" href="style.css">
+  <script>window.CESIUM_BASE_URL = "cesium/";</script>
+  <script src="cesium/Cesium.js"></script>
+</head>
+<body>
+  <div id="globe"></div>
+
+  <header class="panel" id="title">
+    <h1>Earth Timescaped</h1>
+    <p>Drag the timeline to watch the plates move.</p>
+  </header>
+
+  <aside class="panel" id="controls">
+    <section>
+      <h2>Show</h2>
+      <div class="segmented" role="radiogroup" aria-label="Layers">
+        <button data-mode="both" class="active" aria-pressed="true">Land + ocean</button>
+        <button data-mode="crust" aria-pressed="false">Crust only</button>
+        <button data-mode="ocean" aria-pressed="false">Ocean only</button>
+      </div>
+      <label class="check"><input type="checkbox" id="toggle-borders" checked> Country borders</label>
+      <label class="check"><input type="checkbox" id="toggle-boundaries" checked> Plate boundaries</label>
+      <ul class="legend" id="boundary-legend">
+        <li><span style="background:#ff5a4e"></span>Spreading ridge</li>
+        <li><span style="background:#4ea3ff"></span>Subduction trench</li>
+        <li><span style="background:#7be08a"></span>Transform fault</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Countries</h2>
+      <div class="search">
+        <input id="country-search" type="search" placeholder="Add a country…" autocomplete="off" aria-label="Search countries">
+        <ul id="country-results" role="listbox"></ul>
+      </div>
+      <ul id="selected-countries"></ul>
+      <label class="check"><input type="checkbox" id="toggle-tracks" checked> Show path through time</label>
+      <p class="hint" id="selected-hint">Pick one or more countries to highlight and trace them through time. Click a country on the globe to add it too.</p>
+    </section>
+  </aside>
+
+  <footer class="panel" id="timeline">
+    <button id="play" aria-label="Play">▶</button>
+    <div class="slider-wrap">
+      <div id="time-label" aria-live="polite">Today</div>
+      <input type="range" id="time-slider" min="0" max="15" step="1" value="10" aria-label="Time">
+      <div class="ticks" id="ticks"></div>
+    </div>
+  </footer>
+
+  <div id="loading">Loading…</div>
+
+  <button id="about-btn" class="panel">About &amp; sources</button>
+  <dialog id="about">
+    <h2>About this map</h2>
+    <p>Positions of plates, coastlines and continental crust come from the plate reconstruction model of
+      Müller et al. (2022), built on Merdith et al. (2021), computed with pyGPlates. Today's country borders
+      are carried back in time with the plates they sit on.</p>
+    <p><strong>Future steps are a projection</strong>: each plate keeps moving the way it moved over the last
+      10 million years. Real plates collide, bend and change direction, so treat these as one plausible scenario.</p>
+    <h3>Sources</h3>
+    <ul>
+      <li>Müller, R.D. et al. (2022), <em>A tectonic-rules-based mantle reference frame since 1 billion years ago</em>, Solid Earth. Data: <a href="https://doi.org/10.5281/zenodo.10297173" target="_blank" rel="noopener">EarthByte Group</a>.</li>
+      <li>Merdith, A.S. et al. (2021), <em>Extending full-plate tectonic models into deep time</em>, Earth-Science Reviews.</li>
+      <li>Country borders: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (India point of view edition, public domain).</li>
+      <li>Globe: <a href="https://cesium.com/platform/cesiumjs/" target="_blank" rel="noopener">CesiumJS</a>. Reconstruction: <a href="https://www.gplates.org" target="_blank" rel="noopener">GPlates</a>.</li>
+    </ul>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
