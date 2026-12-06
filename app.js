@@ -102,10 +102,18 @@
   let selectionVersion = 0;
 
   // ---------- Timeline ----------
-  // The slider is stretched so recent times get more room: [time, slider position 0..SPAN]
+  // Two timescales. "deep": 1 billion years ago to +50 Myr, stretched so recent times get more
+  // room. "near": 49,800 years ago to 49,800 years ahead in 600-year steps.
+  let scale = "deep";
   const SPAN = 1000;
+  const NEAR_STEP = 600 / 1e6, NEAR_N = 83; // Ma per step, steps each side
+  const NEAR_MAX = NEAR_STEP * NEAR_N;
   const KNOTS = [[T_OLD, 0], [540, 140], [250, 320], [100, 550], [0, 920], [T_NEW, SPAN]].filter(([t]) => t <= T_OLD && t >= T_NEW);
+  const tMax = () => (scale === "near" ? NEAR_MAX : T_OLD);
+  const tMin = () => (scale === "near" ? -NEAR_MAX : T_NEW);
+  const sliderMax = () => (scale === "near" ? 2 * NEAR_N : SPAN);
   function toPos(t) {
+    if (scale === "near") return Math.min(2 * NEAR_N, Math.max(0, NEAR_N - t / NEAR_STEP));
     for (let i = 0; i < KNOTS.length - 1; i++) {
       const [ta, pa] = KNOTS[i], [tb, pb] = KNOTS[i + 1];
       if (t >= tb) return pa + ((ta - t) / (ta - tb)) * (pb - pa);
@@ -113,25 +121,47 @@
     return SPAN;
   }
   function toTime(p) {
+    if (scale === "near") return (NEAR_N - p) * NEAR_STEP;
     for (let i = 0; i < KNOTS.length - 1; i++) {
       const [ta, pa] = KNOTS[i], [tb, pb] = KNOTS[i + 1];
       if (p <= pb) return ta - ((p - pa) / (pb - pa)) * (ta - tb);
     }
     return T_NEW;
   }
-  ui.slider.min = "0";
-  ui.slider.max = String(SPAN);
-  ui.slider.step = "0.25";
-  ui.slider.value = String(toPos(time));
-  [1000, 540, 250, 100, 0, -50].forEach((t) => {
-    if (t > T_OLD || t < T_NEW) return;
-    const el = document.createElement("span");
-    el.style.left = `${(toPos(t) / SPAN) * 100}%`;
-    el.textContent = t === 0 ? "Now" : t === 1000 ? "1 bn yrs" : t > 0 ? `${t} Ma` : `+${-t}`;
-    if (t < 0) el.classList.add("future");
-    ui.ticks.appendChild(el);
-  });
+  const pct = (t) => `${(toPos(t) / sliderMax()) * 100}%`;
+  function drawTicks() {
+    ui.slider.min = "0";
+    ui.slider.max = String(sliderMax());
+    ui.slider.step = scale === "near" ? "1" : "0.25";
+    ui.slider.value = String(toPos(time));
+    ui.ticks.innerHTML = "";
+    const list = scale === "near"
+      ? [[0.04, "40,000 ya"], [0.02, "20,000 ya"], [0, "Now"], [-0.02, "+20,000"], [-0.04, "+40,000"]]
+      : [[1000, "1 bn yrs"], [540, "540 Ma"], [250, "250 Ma"], [100, "100 Ma"], [0, "Now"], [-50, "+50"]];
+    for (const [t, text] of list) {
+      if (t > tMax() || t < tMin()) continue;
+      const el = document.createElement("span");
+      el.style.left = pct(t);
+      el.textContent = text;
+      if (t < 0) el.classList.add("future");
+      ui.ticks.appendChild(el);
+    }
+  }
+  drawTicks();
+  const yearsFmt = (n) => Math.round(n).toLocaleString("en-IN");
+  // Calendar label for a time given in years before today (2026)
+  function calendar(yearsAgo) {
+    const ce = 2026 - yearsAgo;
+    const r = (n) => (Math.abs(yearsAgo) >= 1000 ? Math.round(n / 100) * 100 : n);
+    return ce >= 1 ? `${yearsFmt(r(ce))} CE` : `${yearsFmt(r(1 - ce))} BCE`;
+  }
   function describe(t) {
+    if (scale === "near" || Math.abs(t) < 0.1) {
+      const y = Math.round((t * 1e6) / 100) * 100;
+      if (Math.abs(y) < 50) return "Today";
+      if (y > 0) return `${yearsFmt(y)} years ago <span class="cal">${calendar(y)}</span>`;
+      return `${yearsFmt(-y)} years from now <span class="cal">${calendar(y)}</span>`;
+    }
     const r = Math.round(t * 2) / 2;
     if (Math.abs(r) < 0.25) return "Today";
     if (r >= 1000) return "1 billion years ago";
@@ -172,16 +202,51 @@
     [-50, "Projection: Africa keeps pushing into Europe, squeezing the Mediterranean"],
   ];
   const eventLabel = $("event-label");
+  // Events in years before today, for the ±50,000-year scale
+  const NEAR_EVENTS = [
+    [49000, "Modern humans have reached Australia, walking much of the way over land bridges"],
+    [45000, "Modern humans spread across Europe and Asia; Neanderthals still live in Europe"],
+    [41000, "Laschamp excursion: Earth's magnetic field weakens to a few percent and briefly flips"],
+    [39000, "Neanderthals disappear; the earliest known cave art is painted"],
+    [26000, "Last Glacial Maximum begins: ice sheets cover Canada and northern Europe, sea level about 120 m lower"],
+    [20000, "Coldest part of the Ice Age; you could walk from Siberia to Alaska, Britain to Europe and Sri Lanka to India"],
+    [16000, "People reach the Americas"],
+    [14500, "The ice melts fast: sea level rises by about 20 m in a few centuries (Meltwater Pulse 1A)"],
+    [12900, "Younger Dryas: a sudden return to near-glacial cold for about 1,200 years"],
+    [11700, "The Holocene begins; the Ice Age ends"],
+    [11000, "The Bering land bridge floods; farming begins in the Fertile Crescent"],
+    [8200, "Doggerland, the land between Britain and Europe, is drowned"],
+    [5000, "Thuban in Draco is the pole star while the Egyptian pyramids are planned"],
+    [4500, "Indus Valley cities such as Mohenjo-daro and Harappa flourish"],
+    [-100, "Polaris comes closest to the celestial north pole (around 2100 CE)"],
+    [-3000, "Earth's axis has moved on: Polaris is no longer the pole star (Errai in Cepheus takes over)"],
+    [-12000, "Vega is the bright pole star (around 14,000 CE)"],
+    [-26000, "Precession completes one cycle: Polaris is the pole star again"],
+    [-50000, "The next ice age is not expected for about 50,000 years, later if CO2 stays high"],
+  ];
   const eventMarks = $("event-marks");
-  for (const [t, text] of EVENTS) {
-    if (t > T_OLD || t < T_NEW) continue;
-    const dot = document.createElement("span");
-    dot.style.left = `${(toPos(t) / SPAN) * 100}%`;
-    dot.title = `${t > 0 ? t + " Ma" : "+" + -t + " Myr"}: ${text}`;
-    eventMarks.appendChild(dot);
+  function drawEventMarks() {
+    eventMarks.innerHTML = "";
+    const list = scale === "near" ? NEAR_EVENTS.map(([y, text]) => [y / 1e6, text]) : EVENTS;
+    for (const [t, text] of list) {
+      if (t > tMax() || t < tMin()) continue;
+      const dot = document.createElement("span");
+      dot.style.left = pct(t);
+      dot.title = `${scale === "near" ? describe(t).replace(/<[^>]+>/g, " ") : t > 0 ? t + " Ma" : "+" + -t + " Myr"}: ${text}`;
+      eventMarks.appendChild(dot);
+    }
   }
+  drawEventMarks();
   function updateEvent(t) {
     let best = null;
+    if (scale === "near") {
+      for (const [y, text] of NEAR_EVENTS) {
+        const e = [y / 1e6, text];
+        if (Math.abs(e[0] - t) <= 0.0015 && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
+      }
+      eventLabel.textContent = best ? best[1] : "";
+      return;
+    }
     const win = t > 540 ? 25 : t > 250 ? 10 : 3;
     for (const e of EVENTS) if (Math.abs(e[0] - t) <= win && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
     eventLabel.textContent = best ? best[1] : "";
@@ -266,12 +331,23 @@
       else job.resolve(e.data.bitmap);
     };
   }
-  const staticKey = () => `${mode}|${ui.borders.checked}|${ui.boundaries.checked}`;
+  // Sea level of the time (±50,000-year scale only), in 10 m bins so textures can be reused
+  let seaLevels = null;
+  fetch("data/sealevel.json").then((r) => r.json()).then((d) => { seaLevels = d.metres; if (scale === "near") refresh(); }).catch(() => {});
+  function seaLevelAt(t) {
+    if (scale !== "near" || !seaLevels || t <= 0) return 0;
+    const k = (t * 1e6) / 1000, i = Math.min(seaLevels.length - 2, Math.floor(k)), f = k - i;
+    return seaLevels[i] * (1 - f) + seaLevels[i + 1] * f;
+  }
+  const seaBin = () => Math.round(seaLevelAt(time) / 10) * 10;
+  const staticKey = () => `${mode}|${ui.borders.checked}|${ui.boundaries.checked}|${seaBin()}`;
   function staticLayer(step, data) {
     const key = staticKey();
     if (!data.static[key]) {
-      const opts = { T, mode, borders: ui.borders.checked, showBoundaries: ui.boundaries.checked, texW: TEX_W };
-      data.static = {
+      const opts = { T, mode, borders: ui.borders.checked, showBoundaries: ui.boundaries.checked, texW: TEX_W, seaLevel: seaBin() };
+      const keys = Object.keys(data.static);
+      if (keys.length >= 3) delete data.static[keys[0]];
+      Object.assign(data.static, {
         [key]: worker
           ? new Promise((resolve, reject) => {
               const id = ++jobId;
@@ -284,7 +360,7 @@
               c.width = w; c.height = h;
               return c;
             })),
-      };
+      });
     }
     return data.static[key];
   }
@@ -546,8 +622,8 @@
 
   let wantedLabel = null;
   async function setTime(t) {
-    time = Math.min(T_OLD, Math.max(T_NEW, t));
-    if (Math.abs(toTime(Number(ui.slider.value)) - time) > 0.01) ui.slider.value = String(toPos(time));
+    time = Math.min(tMax(), Math.max(tMin(), t));
+    if (Math.abs(toTime(Number(ui.slider.value)) - time) > (scale === "near" ? NEAR_STEP / 2 : 0.01)) ui.slider.value = String(toPos(time));
     ui.label.innerHTML = describe(time);
     updateEvent(time);
     saveStateSoon();
@@ -724,8 +800,12 @@
   fetch("data/magnetic.json").then((r) => r.json()).then((m) => { magnetic = m; drawPolarityStrip(); updateMagnetic(true); }).catch(() => {});
 
   // +1 normal, -1 reversed, 0 not known
+  // Laschamp excursion: the field nearly vanished and briefly reversed around 41,000 years ago
+  const EXCURSIONS = [[0.0410, 0.0420, "Laschamp excursion"]];
+  const excursionAt = (t) => EXCURSIONS.find(([a, b]) => t >= a && t <= b);
   function polarityAt(t) {
     if (!magnetic || t < 0 || t > magnetic.recordEnds) return 0;
+    if (excursionAt(t)) return -1;
     for (const [a, b] of magnetic.normal) if (t >= a && t <= b) return 1;
     return -1;
   }
@@ -737,7 +817,7 @@
   function drawPolarityStrip() {
     const cv = $("polarity-strip"), ctx = cv.getContext("2d");
     const W = cv.width, H = cv.height;
-    const x = (t) => (toPos(t) / SPAN) * W;
+    const x = (t) => (toPos(t) / sliderMax()) * W;
     // unknown: striped
     ctx.fillStyle = "#555"; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = "#777";
@@ -745,6 +825,8 @@
     ctx.fillStyle = "#1a1a1a"; ctx.fillRect(x(magnetic.recordEnds), 0, x(0) - x(magnetic.recordEnds), H);
     ctx.fillStyle = "#f2f2f2";
     for (const [a, b] of magnetic.normal) ctx.fillRect(x(b), 0, Math.max(0.6, x(a) - x(b)), H);
+    ctx.fillStyle = "#1a1a1a";
+    for (const [a, b] of EXCURSIONS) ctx.fillRect(x(b), 0, Math.max(1.5, x(a) - x(b)), H);
   }
   function poleAt(t) {
     const P = magnetic.poles;
@@ -764,6 +846,7 @@
     // status text
     if (!on) magStatus.textContent = "";
     else if (pol === 1) magStatus.innerHTML = `<b>Normal polarity</b>${chronAt(time) ? ` (chron ${chronAt(time)})` : ""}: a compass needle points north.${time > 83 && time < 120.6 ? " A 37-million-year calm spell with no flips." : ""}`;
+    else if (pol === -1 && excursionAt(time)) magStatus.innerHTML = `<b>Laschamp excursion</b>: the field dropped to a few percent of today's strength and briefly flipped, letting more cosmic rays and auroras reach low latitudes. Exact dates are uncertain by a few centuries.`;
     else if (pol === -1) magStatus.innerHTML = `<b>Reversed polarity</b>: the field has flipped, and a compass needle would point south.`;
     else if (time < 0) magStatus.innerHTML = `<b>Unknown</b>: flips come at random, every few hundred thousand years on average, so they can't be predicted.`;
     else magStatus.innerHTML = `<b>Not recorded</b>: sea floor this old has sunk back into the mantle, so the exact flips aren't known.`;
@@ -865,15 +948,40 @@
     const a = Cesium.Math.toRadians(ra), d = Cesium.Math.toRadians(dec);
     return new Cesium.Cartesian3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d));
   };
+  // Proper motion: move a star (ra, dec in degrees; pm in mas/yr, pmra already x cos dec) by tau years
+  function skyDir(ra, dec, pmra, pmdec, tau, out) {
+    let d = dec, r = ra;
+    if (tau && (pmra || pmdec)) {
+      d = dec + (pmdec * tau) / 3.6e6;
+      r = ra + (pmra * tau) / 3.6e6 / Math.max(0.05, Math.cos(Cesium.Math.toRadians(dec)));
+      if (d > 90) { d = 180 - d; r += 180; } else if (d < -90) { d = -180 - d; r += 180; }
+    }
+    const a = Cesium.Math.toRadians(r), dd = Cesium.Math.toRadians(d);
+    out = out || new Cesium.Cartesian3();
+    out.x = Math.cos(dd) * Math.cos(a); out.y = Math.cos(dd) * Math.sin(a); out.z = Math.sin(dd);
+    return out;
+  }
+  let skyData = null, skyTau = 0, starPrims = [], skyNameItems = [];
+  function placeStars(tau) {
+    skyTau = tau;
+    const v = new Cesium.Cartesian3();
+    skyData.stars.forEach(([ra, dec, , , pmra, pmdec], i) => {
+      skyDir(ra, dec, pmra, pmdec, tau, v);
+      starPrims[i].position = Cesium.Cartesian3.multiplyByScalar(v, SKY_R, starPrims[i].position || new Cesium.Cartesian3());
+    });
+    skyLines.removeAll();
+    const lineColor = Cesium.Color.fromCssColorString("#6f9bd8").withAlpha(0.32);
+    for (const [, segs] of skyData.lines) for (const seg of segs) {
+      skyLines.add({ positions: seg.map(([ra, dec, pmra, pmdec]) => Cesium.Cartesian3.multiplyByScalar(skyDir(ra, dec, pmra, pmdec, tau), SKY_R * 0.999, new Cesium.Cartesian3())), width: 1, material: Cesium.Material.fromType("Color", { color: lineColor }) });
+    }
+    for (const it of skyNameItems) skyDir(it.ra, it.dec, it.pmra, it.pmdec, tau, it.dir);
+  }
   fetch("data/sky.json").then((r) => r.json()).then((sky) => {
-    for (const [ra, dec, mag, bv] of sky.stars) {
+    skyData = sky;
+    for (const [, , mag, bv] of sky.stars) {
       const c = bvColor(bv);
       c.alpha = Math.max(0.5, Math.min(1, 1.2 - mag * 0.12));
-      skyPoints.add({ position: Cesium.Cartesian3.multiplyByScalar(unit(ra, dec), SKY_R, new Cesium.Cartesian3()), pixelSize: Math.max(1.6, 6.5 - mag * 0.95), color: c });
-    }
-    const lineColor = Cesium.Color.fromCssColorString("#6f9bd8").withAlpha(0.32);
-    for (const [, segs] of sky.lines) for (const seg of segs) {
-      skyLines.add({ positions: seg.map(([ra, dec]) => Cesium.Cartesian3.multiplyByScalar(unit(ra, dec), SKY_R * 0.999, new Cesium.Cartesian3())), width: 1, material: Cesium.Material.fromType("Color", { color: lineColor }) });
+      starPrims.push(skyPoints.add({ position: new Cesium.Cartesian3(), pixelSize: Math.max(1.6, 6.5 - mag * 0.95), color: c }));
     }
     for (const [, name, ra, dec, rank] of sky.constellations) {
       if (rank > 2) continue;
@@ -881,17 +989,40 @@
       el.className = "sky-label con";
       el.textContent = name;
       skyLayer.appendChild(el);
-      skyLabels.push({ dir: unit(ra, dec), el });
+      skyLabels.push({ dir: skyDir(ra, dec, 0, 0, 0), el });
     }
-    for (const [ra, dec, , name] of sky.names) {
+    for (const [ra, dec, , name, pmra, pmdec] of sky.names) {
       const el = document.createElement("div");
       el.className = "sky-label star";
       el.textContent = name;
       skyLayer.appendChild(el);
-      skyLabels.push({ dir: unit(ra, dec), el });
+      const item = { dir: new Cesium.Cartesian3(), el, ra, dec, pmra, pmdec, name };
+      skyNameItems.push(item);
+      skyLabels.push(item);
     }
+    placeStars(0);
     updateSky();
   }).catch(() => {});
+
+  // Precession: Earth's axis circles the ecliptic pole once every ~25,772 years
+  const ECLIPTIC_POLE = skyDir(270, 66.5607, 0, 0, 0);
+  const PRECESSION_YEARS = 25772;
+  function poleStarAt(tau) {
+    // celestial north pole in today's star frame, tau years from now
+    const pole = Cesium.Matrix3.multiplyByVector(
+      Cesium.Matrix3.fromQuaternion(Cesium.Quaternion.fromAxisAngle(ECLIPTIC_POLE, (-2 * Math.PI * tau) / PRECESSION_YEARS)),
+      Cesium.Cartesian3.UNIT_Z, new Cesium.Cartesian3());
+    let best = null, bestAng = 6;
+    const v = new Cesium.Cartesian3();
+    const candidates = skyNameItems.map((n) => [n.ra, n.dec, n.pmra, n.pmdec, n.name]).concat(POLE_STARS.map(([ra, dec, name]) => [ra, dec, 0, 0, name]));
+    for (const [ra, dec, pmra, pmdec, name] of candidates) {
+      const ang = Cesium.Math.toDegrees(Cesium.Cartesian3.angleBetween(skyDir(ra, dec, pmra, pmdec, tau, v), pole));
+      if (ang < bestAng) { bestAng = ang; best = name; }
+    }
+    return best ? { name: best, deg: bestAng } : null;
+  }
+  // Names for pole stars that are not in the bright-star name list
+  const POLE_STARS = [[211.097, 64.376, "Thuban"], [354.837, 77.632, "Errai"], [319.645, 62.586, "Alderamin"], [222.676, 74.156, "Kochab"], [342.42, 66.2, "Iota Cephei"], [264.866, 46.006, "Iota Herculis"], [288.139, 67.661, "Delta Draconis"], [262.608, 52.301, "Rastaban"], [269.152, 51.489, "Eltanin"], [311.553, 61.839, "Eta Cephei"], [230.182, 71.834, "Pherkad"], [322.165, 70.561, "Alfirk"]];
 
   // Sky frame -> Earth-fixed frame for the current moment and era
   function updateSky() {
@@ -913,14 +1044,26 @@
       }
     }
     Cesium.Matrix3.multiply(tilt, spin, skyRot);
+    // ±50,000-year scale: precession of the axis and the stars' own motion
+    const tau = scale === "near" ? -time * 1e6 : 0;
+    if (skyData && Math.abs(tau - skyTau) > 1) placeStars(tau);
+    if (tau) {
+      const prec = Cesium.Matrix3.fromQuaternion(Cesium.Quaternion.fromAxisAngle(ECLIPTIC_POLE, (2 * Math.PI * tau) / PRECESSION_YEARS));
+      Cesium.Matrix3.multiply(skyRot, prec, skyRot);
+    }
     if (!on) skyStatus.textContent = "";
+    else if (scale === "near") {
+      const ps = skyData && poleStarAt(tau);
+      const pole = ps ? (ps.deg < 1 ? `The pole star is <b>${ps.name}</b>.` : `The nearest bright star to the north celestial pole is <b>${ps.name}</b>, ${ps.deg.toFixed(1)}° away.`) : "There is no bright pole star.";
+      skyStatus.innerHTML = `${pole} Earth's axis wobbles round once every 26,000 years (precession), and nearby stars drift: Alpha Centauri, Arcturus and Sirius visibly move over these spans.`;
+    }
     else if (time > 0.5) skyStatus.innerHTML = `Shown as the stars look today. ${time >= 1000 ? "A billion" : fmt(time) + " million"} years ago they were in quite different places: the Sun and stars drift around the galaxy, so none of today's constellations existed.`;
     else skyStatus.innerHTML = "The sky as it is right now, turning with the Earth. Look past the globe from any side to see which stars are behind it.";
     scene.requestRender();
   }
   let skyEra = null;
   function updateSkyForTime() {
-    const key = Math.round(time);
+    const key = scale === "near" ? `n${Math.round(time / NEAR_STEP)}` : Math.round(time);
     if (key !== skyEra) { skyEra = key; updateSky(); }
   }
   setInterval(updateSky, 60000);
@@ -967,8 +1110,8 @@
     if (!playing) return;
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
-    const pos = toPos(time) + PLAY_SPEED * dt;
-    if (pos >= SPAN) { setTime(T_NEW); ui.slider.value = String(SPAN); return stopPlaying(); }
+    const pos = toPos(time) + (scale === "near" ? 5 : PLAY_SPEED) * dt;
+    if (pos >= sliderMax()) { setTime(tMin()); ui.slider.value = String(sliderMax()); return stopPlaying(); }
     const t = toTime(pos);
     ui.slider.value = String(pos);
     setTime(t);
@@ -976,7 +1119,7 @@
   }
   ui.play.addEventListener("click", () => {
     if (playing) return stopPlaying();
-    if (time <= T_NEW + 0.5) setTime(T_OLD);
+    if (toPos(time) >= sliderMax() - 0.5) setTime(tMax());
     playing = true;
     ui.play.textContent = "❚❚";
     ui.play.setAttribute("aria-label", "Pause");
@@ -985,10 +1128,10 @@
   });
 
   // ---------- Layer controls ----------
-  document.querySelectorAll(".segmented button").forEach((btn) =>
+  document.querySelectorAll(".segmented button[data-mode]").forEach((btn) =>
     btn.addEventListener("click", () => {
       mode = btn.dataset.mode;
-      document.querySelectorAll(".segmented button").forEach((b) => {
+      document.querySelectorAll(".segmented button[data-mode]").forEach((b) => {
         b.classList.toggle("active", b === btn);
         b.setAttribute("aria-pressed", String(b === btn));
       });
@@ -1122,6 +1265,11 @@
     return data.elev[Math.min(T.height - 1, Math.max(0, y)) * T.width + Math.min(T.width - 1, Math.max(0, x))];
   }
   function whenText(t) {
+    if (scale === "near" || Math.abs(t) < 0.1) {
+      const y = Math.round((t * 1e6) / 100) * 100;
+      if (Math.abs(y) < 50) return "today";
+      return y > 0 ? `${yearsFmt(y)} years ago (${calendar(y)})` : `${yearsFmt(-y)} years from now (${calendar(y)})`;
+    }
     const r = Math.round(t * 2) / 2;
     if (Math.abs(r) < 0.25) return "today";
     return r > 0 ? `${r} million years ago` : `${-r} million years from now`;
@@ -1149,7 +1297,7 @@
     const todayC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(toToday, pos, new Cesium.Cartesian3()));
     loadData(step).then((data) => {
       const klon = deg(keyC.longitude), klat = deg(keyC.latitude);
-      const e = elevAt(data, klon, klat);
+      const e = elevAt(data, klon, klat) - seaLevelAt(time);
       const cid = countryAt(data, klon, klat);
       const name = cid ? countryName[cid] || cid : null;
       const moved = distanceKm(deg(nowC.longitude), deg(nowC.latitude), deg(todayC.longitude), deg(todayC.latitude));
@@ -1180,7 +1328,8 @@
   }
   function saveState() {
     const q = new URLSearchParams();
-    q.set("t", String(Math.round(time * 2) / 2));
+    if (scale === "near") { q.set("ts", "near"); q.set("y", String(Math.round(time * 1e6))); }
+    else q.set("t", String(Math.round(time * 2) / 2));
     if (selected.size) q.set("c", [...selected].map(([id, css]) => `${id}~${css.slice(1)}`).join(","));
     if (mode !== "both") q.set("m", mode);
     if (exaggeration !== 20) q.set("x", String(exaggeration));
@@ -1203,7 +1352,7 @@
     }
     if (["both", "crust", "ocean"].includes(q.get("m"))) {
       mode = q.get("m");
-      document.querySelectorAll(".segmented button").forEach((b) => {
+      document.querySelectorAll(".segmented button[data-mode]").forEach((b) => {
         b.classList.toggle("active", b.dataset.mode === mode);
         b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
       });
@@ -1220,6 +1369,11 @@
         destination: Cesium.Cartesian3.fromDegrees(v[0], v[1], v[2] * 1000),
         orientation: { heading: Cesium.Math.toRadians(v[3]), pitch: Cesium.Math.toRadians(v[4]), roll: 0 },
       });
+    }
+    if (q.get("ts") === "near") {
+      setScale("near", false);
+      const y = Number(q.get("y"));
+      return Number.isFinite(y) ? y / 1e6 : 0;
     }
     const t = Number(q.get("t"));
     return q.has("t") && Number.isFinite(t) ? t : 0;
@@ -1279,6 +1433,27 @@
     const open = document.body.classList.toggle("panel-open");
     panelToggle.setAttribute("aria-expanded", String(open));
   });
+
+  // ---------- Timescale switch ----------
+  const scaleButtons = document.querySelectorAll("#scale-switch button");
+  function setScale(next, apply = true) {
+    if (next === scale) return;
+    scale = next;
+    scaleButtons.forEach((b) => {
+      b.classList.toggle("active", b.dataset.scale === scale);
+      b.setAttribute("aria-pressed", String(b.dataset.scale === scale));
+    });
+    document.body.classList.toggle("near-scale", scale === "near");
+    if (apply) {
+      stopPlaying();
+      time = 0; // both scales start from today
+    }
+    drawTicks();
+    drawEventMarks();
+    if (magnetic) drawPolarityStrip();
+    if (apply) { refresh(); saveStateSoon(); }
+  }
+  scaleButtons.forEach((b) => b.addEventListener("click", () => setScale(b.dataset.scale)));
 
   // ---------- About ----------
   $("about-btn").addEventListener("click", () => $("about").showModal());

@@ -26,7 +26,8 @@
   }
 
   // Colour + hill shade at grid resolution
-  function baseImage(elev, T, mode) {
+  function baseImage(elev, T, mode, seaLevel) {
+    const sl = seaLevel || 0;
     const { width: w, height: h } = T;
     const img = new ImageData(w, h);
     for (let y = 0; y < h; y++) {
@@ -34,7 +35,7 @@
       const kx = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
-        const v = elev[i];
+        const v = elev[i] - sl; // height above the sea level of the time
         const removed = isRemoved(mode, v);
         const c = removed ? MANTLE_RGB : v < 0 ? ramp(OCEAN_STOPS, v) : ramp(LAND_STOPS, v);
         const xl = elev[y * w + Math.max(0, x - 1)], xr = elev[y * w + Math.min(w - 1, x + 1)];
@@ -68,10 +69,10 @@
 
   /** Paint the static layer. makeCanvas(w, h) returns a canvas (Offscreen or DOM). */
   function paintStatic(opts, makeCanvas) {
-    const { elev, countries, boundaries, T, mode, borders, showBoundaries, texW } = opts;
+    const { elev, countries, boundaries, T, mode, borders, showBoundaries, texW, seaLevel } = opts;
     const texH = texW / 2;
     const small = makeCanvas(T.width, T.height);
-    small.getContext("2d").putImageData(baseImage(elev, T, mode), 0, 0);
+    small.getContext("2d").putImageData(baseImage(elev, T, mode, seaLevel), 0, 0);
     const canvas = makeCanvas(texW, texH);
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = true;

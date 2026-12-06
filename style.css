@@ -124,9 +124,9 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
   #time-slider { height: 28px; }
   #time-label { font-size: 14px; }
   .ticks { font-size: 10px; }
-  #corner-tools { left: 8px; right: 8px; bottom: 128px; flex-direction: row; justify-content: center; }
+  #corner-tools { left: 8px; right: 8px; bottom: 160px; flex-direction: row; justify-content: center; }
   #corner-tools .panel { padding: 8px 10px; }
-  #info { left: 8px; right: 8px; top: auto; bottom: 172px; width: auto; }
+  #info { left: 8px; right: 8px; top: auto; bottom: 204px; width: auto; }
   .segmented button, .check, #selected-countries button { min-height: 36px; }
 }
 
@@ -134,3 +134,14 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
 .sky-label { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; }
 .sky-label.con { font: 600 11px/1 system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(140, 175, 230, 0.7); }
 .sky-label.star { font: 11px/1 system-ui, sans-serif; color: rgba(255, 244, 214, 0.85); }
+
+/* Timescale switch */
+.scale-row { position: relative; display: flex; justify-content: center; align-items: center; }
+#scale-switch { position: absolute; right: 0; top: -2px; margin: 0; }
+#scale-switch button { flex: none; padding: 3px 8px; font-size: 11px; }
+#time-label .cal { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 6px; }
+body.near-scale #event-marks span { background: #8fd0ff; }
+@media (max-width: 720px) {
+  .scale-row { flex-direction: column; }
+  #scale-switch { position: static; margin-bottom: 4px; }
+}

@@ -13,7 +13,7 @@ function get(url, kind) {
 }
 
 self.onmessage = async (e) => {
-  const { id, urls, T, mode, borders, showBoundaries, texW } = e.data;
+  const { id, urls, T, mode, borders, showBoundaries, texW, seaLevel } = e.data;
   try {
     const [elev, countries, boundaries] = await Promise.all([
       get(urls.elevation, "bin"),
@@ -21,7 +21,7 @@ self.onmessage = async (e) => {
       get(urls.boundaries, "json"),
     ]);
     const canvas = EarthPaint.paintStatic(
-      { elev, countries, boundaries, T, mode, borders, showBoundaries, texW },
+      { elev, countries, boundaries, T, mode, borders, showBoundaries, texW, seaLevel },
       (w, h) => new OffscreenCanvas(w, h)
     );
     const bitmap = canvas.transferToImageBitmap();

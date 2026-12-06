@@ -58,7 +58,13 @@
   <footer class="panel" id="timeline">
     <button id="play" aria-label="Play">▶</button>
     <div class="slider-wrap">
-      <div id="time-label" aria-live="polite">Today</div>
+      <div class="scale-row">
+        <div id="time-label" aria-live="polite">Today</div>
+        <div class="segmented small" id="scale-switch" role="radiogroup" aria-label="Timescale">
+          <button data-scale="deep" class="active" aria-pressed="true">1 billion years</button>
+          <button data-scale="near" aria-pressed="false">±50,000 years</button>
+        </div>
+      </div>
       <div id="event-label" aria-live="polite"></div>
       <div class="slider-track">
         <div class="events" id="event-marks"></div>
@@ -105,6 +111,13 @@
       the sky right now, turning with the Earth in real time, so the stars behind the globe are the ones really in that direction.
       In deep time the sky is tilted with Earth's spin axis of that era, but the star positions stay today's: over millions of years
       the Sun and stars drift around the galaxy, so the constellations of the past looked nothing like these.</p>
+    <p><strong>±50,000 years.</strong> The switch above the timeline zooms in to 49,800 years either side of today, in
+      600-year steps. Plates hardly move on this scale (a few kilometres), but three things do. <em>Sea level</em> follows the
+      Spratt &amp; Lisiecki (2016) reconstruction: in the last Ice Age it was up to 130 m lower, joining Sri Lanka to India,
+      Britain to Europe, Siberia to Alaska and the islands of Southeast Asia into one landmass. Coastlines are drawn from today's
+      relief on a 1° grid, so small islands and straits are approximate, and the ice sheets themselves are not drawn. Future
+      steps keep today's sea level. <em>The sky</em> turns as Earth's axis precesses, changing the pole star, and nearby stars
+      drift by their measured motions. <em>The magnetic field</em> shows the Laschamp excursion about 41,000 years ago.</p>
     <p><strong>Future steps are a projection</strong>: each plate keeps moving the way it moved over the last
       10 million years. Real plates collide, bend and change direction, so treat these as one plausible scenario.</p>
     <h3>Sources</h3>
@@ -114,6 +127,8 @@
       <li>Scotese, C.R. &amp; Wright, N.M. (2018), <em>PALEOMAP Paleodigital Elevation Models (PaleoDEMs) for the Phanerozoic</em>, <a href="https://doi.org/10.5281/zenodo.5460860" target="_blank" rel="noopener">Zenodo</a>, CC BY 4.0.</li>
       <li>Polarity timescale: Gee, J.S. &amp; Kent, D.V. (2007), <em>Source of oceanic magnetic anomalies and the geomagnetic polarity timescale</em>, Treatise on Geophysics.</li>
       <li>Country borders: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (India point of view edition, public domain).</li>
+      <li>Sea level: Spratt, R.M. &amp; Lisiecki, L.E. (2016), <em>A Late Pleistocene sea level stack</em>, Climate of the Past (NOAA Paleoclimatology).</li>
+      <li>Star motions: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a> v4.1 (CC BY-SA 4.0).</li>
       <li>Stars and constellations: <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> data by Olaf Frohn (BSD 3-Clause), from the Hipparcos catalogue.</li>
       <li>Globe: <a href="https://cesium.com/platform/cesiumjs/" target="_blank" rel="noopener">CesiumJS</a>. Reconstruction: <a href="https://www.gplates.org" target="_blank" rel="noopener">GPlates</a>.</li>
     </ul>
