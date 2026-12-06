@@ -3,13 +3,11 @@
 Static GeoJSON slices for the globe viewer. No backend needed: the site loads these files directly.
 
 ## Time steps
-- Past: every 10 Myr from 100 Ma to today (`100Ma` ... `0Ma`), reconstructed with pyGPlates.
+- Past: every 5 Myr from 100 Ma to today and every 10 Myr from 250 Ma to 100 Ma (`250Ma` ... `0Ma`), reconstructed with pyGPlates. Before ~100 Ma the PaleoDEM sea floor is a flat placeholder depth (that is how the source data is).
 - Future: `plus10Myr` ... `plus50Myr`. A **projection**: each plate keeps moving the way it moved over the last 10 Myr. Countries move as one block with their main plate. Collisions are not modelled, so in the far future some landmasses overlap (for example India slides under China's outline).
 
 ## Files per step (see `manifest.json`)
 - `countries_<step>.geojson`: today's countries carried back/forward in time. Property `id` = ISO-style code (Natural Earth `ADM0_A3`). Countries that sit on more than one plate are split into pieces that move with their own plate.
-- `coastlines_<step>.geojson`: the model's coastlines.
-- `continents_<step>.geojson`: continental crust (includes submerged shelves), i.e. the "crust" layer.
 - `boundaries_<step>.geojson` (past only): plate boundaries, property `type` = `ridge`, `subduction`, `transform` or `other`.
 - 248 countries and territories, borders as shown on India's official maps (all of Jammu & Kashmir and Ladakh inside India). Parts of a country on another plate move with that plate, so in the deep past northern Ladakh travels with Asia.
 - `countries_index.json`: list of countries (`id`, `name`, `continent`) for the picker.
@@ -17,6 +15,7 @@ Static GeoJSON slices for the globe viewer. No backend needed: the site loads th
 Coordinates are lon/lat (WGS84), split at the dateline.
 
 - `elev_<step>.bin`: elevation in metres (Int16, little-endian) on a 0.5° grid, rows 90N→90S, columns 180W→180E; size and layout in `manifest.json` → `terrain`. Era-specific mountains, valleys and sea floor from the PALEOMAP PaleoDEMs, re-aligned onto the Müller et al. 2022 plates (see `tools/build_terrain.py`). Future steps carry today's DEM forward with the plates.
+- `plates_<step>.bin`: plate index for each mesh vertex (Uint16, 1° grid), and `rotations.bin`: each plate's rotation (Float32 quaternion x,y,z,w) for every 1 Myr from +50 to 250 Ma. The viewer uses these to slide between keyframes smoothly.
 - `tracks.json`: each country's centre at every step, for drawing its path.
 
 ## Rebuild

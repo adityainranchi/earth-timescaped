@@ -108,7 +108,7 @@
   ui.slider.max = String(SPAN);
   ui.slider.step = "0.5";
   ui.slider.value = String(T_OLD - time);
-  [100, 80, 60, 40, 20, 0, -10, -20, -40, -50].forEach((t) => {
+  [250, 200, 150, 100, 50, 0, -50].forEach((t) => {
     const el = document.createElement("span");
     el.style.left = `${((T_OLD - t) / SPAN) * 100}%`;
     el.textContent = t === 0 ? "Now" : t > 0 ? `${t} Ma` : `+${-t}`;
@@ -120,6 +120,57 @@
     if (Math.abs(r) < 0.25) return "Today";
     if (r > 0) return `${r} million years ago`;
     return `${-r} million years from now<span class="proj">projection</span>`;
+  }
+
+  // ---------- Key events on the timeline ----------
+  const EVENTS = [
+    [252, "End-Permian mass extinction, the largest in Earth's history, as Pangaea is assembled"],
+    [230, "The first dinosaurs appear on Pangaea"],
+    [201, "Central Atlantic starts to open as Pangaea begins to split; end-Triassic extinction"],
+    [180, "Gondwana starts to break apart: Africa pulls away from Antarctica"],
+    [150, "Archaeopteryx, one of the earliest birds, lives in what is now Germany"],
+    [130, "South Atlantic begins to open between Africa and South America"],
+    [88, "India and Madagascar separate; India races north"],
+    [83, "The Tasman Sea opens as Zealandia splits from Australia"],
+    [66, "Asteroid impact at Chicxulub (Mexico) ends the age of dinosaurs"],
+    [55, "North Atlantic opens between Greenland and Europe"],
+    [50, "India starts colliding with Asia, raising the Himalaya and Tibet"],
+    [34, "Ice sheets start to cover Antarctica"],
+    [25, "The Red Sea and Gulf of Aden start to open"],
+    [5.3, "The Atlantic floods the dried-out Mediterranean through Gibraltar"],
+    [2.8, "The Isthmus of Panama closes, joining North and South America"],
+    [-30, "Projection: Australia keeps drifting north towards Southeast Asia"],
+    [-50, "Projection: Africa keeps pushing into Europe, squeezing the Mediterranean"],
+  ];
+  const eventLabel = $("event-label");
+  const eventMarks = $("event-marks");
+  for (const [t, text] of EVENTS) {
+    if (t > T_OLD || t < T_NEW) continue;
+    const dot = document.createElement("span");
+    dot.style.left = `${((T_OLD - t) / SPAN) * 100}%`;
+    dot.title = `${t > 0 ? t + " Ma" : "+" + -t + " Myr"}: ${text}`;
+    eventMarks.appendChild(dot);
+  }
+  function updateEvent(t) {
+    let best = null;
+    for (const e of EVENTS) if (Math.abs(e[0] - t) <= 3 && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
+    eventLabel.textContent = best ? best[1] : "";
+  }
+
+  const RADIUS_KM = 6371;
+  function distanceKm(lon1, lat1, lon2, lat2) {
+    const r = Math.PI / 180;
+    const a = Math.sin(((lat2 - lat1) * r) / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;
+    return 2 * RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  const fmt = (n) => Math.round(n).toLocaleString("en-IN");
+  function toast(text) {
+    let el = document.getElementById("toast");
+    if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => (el.hidden = true), 2200);
   }
 
   // ---------- Plate rotations ----------
@@ -238,18 +289,23 @@
         st[k * 2 + 1] = 1 - gy / (T.height - 1);
       }
     }
-    // Group triangles by the plate of their first corner
+    // Triangles fully on one plate move rigidly with it. Triangles that straddle two
+    // plates go into a "seam" mesh whose corners each follow their own plate, so it
+    // stretches like new sea floor (or squeezes, where plates converge).
     const groups = new Map();
-    const push = (pi, a, b, c) => {
-      let g = groups.get(pi);
-      if (!g) groups.set(pi, (g = []));
+    const seamTris = [];
+    const push = (a, b, c) => {
+      const pa = data.plates[a];
+      if (pa !== data.plates[b] || pa !== data.plates[c]) { seamTris.push(a, b, c); return; }
+      let g = groups.get(pa);
+      if (!g) groups.set(pa, (g = []));
       g.push(a, b, c);
     };
     for (let y = 0; y < MH - 1; y++) {
       for (let x = 0; x < MW - 1; x++) {
         const a = y * MW + x, b = a + 1, c = a + MW, d = c + 1;
-        push(data.plates[a], a, c, b);
-        push(data.plates[d], b, c, d);
+        push(a, c, b);
+        push(b, c, d);
       }
     }
     const pieces = [];
@@ -282,7 +338,24 @@
         }),
       });
     }
-    return pieces;
+    // Seam mesh: compact copy of its vertices with their plates
+    const remap = new Map();
+    const sIdx = new Uint32Array(seamTris.length);
+    const sp = [], sst = [], spl = [];
+    for (let i = 0; i < seamTris.length; i++) {
+      const v = seamTris[i];
+      let r = remap.get(v);
+      if (r === undefined) {
+        r = remap.size;
+        remap.set(v, r);
+        sp.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+        sst.push(st[v * 2], st[v * 2 + 1]);
+        spl.push(data.plates[v]);
+      }
+      sIdx[i] = r;
+    }
+    const seam = { positions: new Float64Array(sp), st: new Float32Array(sst), plates: new Uint16Array(spl), indices: sIdx };
+    return { pieces, seam };
   }
 
   // Bundles: everything needed to draw one keyframe, kept for the current keyframe and
@@ -294,6 +367,7 @@
   function destroyBundle(b) {
     if (!b.prims) return;
     for (const { prim } of b.prims) collection.remove(prim);
+    if (b.seamPrim) { collection.remove(b.seamPrim); b.seamPrim = null; }
     if (b.appearance && b.appearance.material && !b.appearance.material.isDestroyed()) b.appearance.material.destroy();
     b.prims = null;
   }
@@ -313,7 +387,10 @@
         materialSupport: Cesium.MaterialAppearance.MaterialSupport.TEXTURED,
       });
       entry.appearance = appearance;
-      entry.prims = buildPieces(data).map(({ pi, geometry }) => ({
+      const built = buildPieces(data);
+      entry.seam = built.seam;
+      entry.seamPrim = null;
+      entry.prims = built.pieces.map(({ pi, geometry }) => ({
         pi,
         prim: collection.add(new Cesium.Primitive({
           geometryInstances: new Cesium.GeometryInstance({ geometry, id: `crust|${pi}` }),
@@ -367,12 +444,69 @@
     for (const { pi, prim } of b.prims) {
       prim.modelMatrix = plateMatrix(pi, time, tk, prim.modelMatrix || new Cesium.Matrix4());
     }
+    scheduleSeam(b);
+  }
+
+  // Rebuild the stretchy seam mesh at most once per frame
+  let seamQueued = null;
+  function scheduleSeam(b) {
+    if (seamQueued) { seamQueued = b; return; }
+    seamQueued = b;
+    requestAnimationFrame(() => {
+      const bundle = seamQueued;
+      seamQueued = null;
+      if (bundle && bundle.prims) buildSeam(bundle);
+    });
+  }
+  const seamMats = new Map();
+  function buildSeam(b) {
+    const { seam } = b;
+    if (!seam || !seam.indices.length) return;
+    seamMats.clear();
+    const n = seam.plates.length;
+    const out = new Float64Array(n * 3);
+    const v = new Cesium.Cartesian3();
+    for (let i = 0; i < n; i++) {
+      const pi = seam.plates[i];
+      let m = seamMats.get(pi);
+      if (!m) seamMats.set(pi, (m = plateMatrix(pi, time, b.step.time, new Cesium.Matrix4())));
+      v.x = seam.positions[i * 3]; v.y = seam.positions[i * 3 + 1]; v.z = seam.positions[i * 3 + 2];
+      Cesium.Matrix4.multiplyByPoint(m, v, v);
+      out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z;
+    }
+    const prim = new Cesium.Primitive({
+      geometryInstances: new Cesium.GeometryInstance({
+        id: "seam",
+        geometry: new Cesium.Geometry({
+          attributes: {
+            position: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: out }),
+            st: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: seam.st }),
+          },
+          indices: seam.indices,
+          primitiveType: Cesium.PrimitiveType.TRIANGLES,
+          boundingSphere: new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 6378137 + 9000 * exaggeration),
+        }),
+      }),
+      appearance: b.appearance,
+      asynchronous: false,
+      compressVertices: false,
+      releaseGeometryInstances: true,
+      show: b === shown,
+    });
+    collection.add(prim);
+    if (b.seamPrim) collection.remove(b.seamPrim);
+    b.seamPrim = prim;
+    scene.requestRender();
   }
 
   function showBundle(b) {
-    if (shown && shown !== b && shown.prims) for (const { prim } of shown.prims) prim.show = false;
+    if (shown && shown !== b && shown.prims) {
+      for (const { prim } of shown.prims) prim.show = false;
+      if (shown.seamPrim) shown.seamPrim.show = false;
+    }
     shown = b;
     for (const { prim } of b.prims) prim.show = true;
+    if (b.seamPrim) b.seamPrim.show = true;
     placeBundle(b);
   }
 
@@ -380,6 +514,8 @@
   async function setTime(t) {
     time = Math.min(T_OLD, Math.max(T_NEW, t));
     ui.label.innerHTML = describe(time);
+    updateEvent(time);
+    saveStateSoon();
     const index = nearestStepIndex(time);
     const step = steps[index];
     // Keep moving whatever is on screen right away; it stays correct, just from a farther keyframe.
@@ -504,7 +640,26 @@
     scene.requestRender();
   }
 
+  function updateStats() {
+    for (const [cid] of selected) {
+      const el = document.getElementById(`stats-${cid}`);
+      const pts = sortedTrack(cid);
+      if (!el || !pts) continue;
+      const here = Cesium.Cartographic.fromCartesian(trackPosition(pts, time));
+      const today = Cesium.Cartographic.fromCartesian(trackPosition(pts, 0));
+      const deg = Cesium.Math.toDegrees;
+      const dist = distanceKm(deg(here.longitude), deg(here.latitude), deg(today.longitude), deg(today.latitude));
+      // speed over the surrounding million years; 1 km per million years = 0.1 cm per year
+      const a = Cesium.Cartographic.fromCartesian(trackPosition(pts, time + 0.5));
+      const b = Cesium.Cartographic.fromCartesian(trackPosition(pts, time - 0.5));
+      const speed = distanceKm(deg(a.longitude), deg(a.latitude), deg(b.longitude), deg(b.latitude)) / 10;
+      if (Math.abs(time) < 0.25) el.textContent = `Moving about ${speed.toFixed(1)} cm per year today`;
+      else el.textContent = `${fmt(dist)} km ${time > 0 ? "from where it is today" : "from today's position"} · moving ${speed.toFixed(1)} cm/yr`;
+    }
+  }
+
   function updateTrackMarkers() {
+    updateStats();
     markerPoints.removeAll();
     for (const item of markerLabels) { item.el.remove(); labelItems.splice(labelItems.indexOf(item), 1); }
     markerLabels = [];
@@ -563,6 +718,7 @@
       });
       updateBackdrop();
       refresh();
+      saveStateSoon();
     })
   );
   ui.borders.addEventListener("change", refresh);
@@ -601,10 +757,15 @@
       const rm = document.createElement("button");
       rm.textContent = "✕"; rm.setAttribute("aria-label", `Remove ${name.textContent}`);
       rm.addEventListener("click", () => removeCountry(cid));
-      li.append(color, name, fly, rm);
+      const stats = document.createElement("div");
+      stats.className = "stats";
+      stats.id = `stats-${cid}`;
+      li.append(color, name, fly, rm, stats);
       ui.selectedList.appendChild(li);
     }
     ui.hint.style.display = selected.size ? "none" : "";
+    updateStats();
+    saveStateSoon();
   }
   function addCountry(cid) {
     if (selected.has(cid)) return;
@@ -676,35 +837,179 @@
     }
     return null;
   }
+  // Click anywhere: what was at this spot at this time?
+  const info = $("info"), infoBody = $("info-body");
+  $("info-close").addEventListener("click", () => (info.hidden = true));
+  function elevAt(data, lon, lat) {
+    const x = Math.round((((lon + 180) % 360 + 360) % 360) / T.resolutionDegrees);
+    const y = Math.round((T.north - lat) / T.resolutionDegrees);
+    return data.elev[Math.min(T.height - 1, Math.max(0, y)) * T.width + Math.min(T.width - 1, Math.max(0, x))];
+  }
+  function whenText(t) {
+    const r = Math.round(t * 2) / 2;
+    if (Math.abs(r) < 0.25) return "today";
+    return r > 0 ? `${r} million years ago` : `${-r} million years from now`;
+  }
   new Cesium.ScreenSpaceEventHandler(scene.canvas).setInputAction((click) => {
-    if (!shown || mode === "ocean" || !scene.pickPositionSupported) return;
+    if (!shown || !scene.pickPositionSupported) return;
     const picked = scene.pick(click.position);
     const id = picked && typeof picked.id === "string" ? picked.id : "";
-    if (!id.startsWith("crust|")) return;
+    if (!id.startsWith("crust|") && id !== "seam") { info.hidden = true; return; }
     const pos = scene.pickPosition(click.position);
     if (!pos) return;
-    // Undo the plate's motion since the keyframe to find the spot on the keyframe map
+    const deg = Cesium.Math.toDegrees;
+    const step = shown.step;
+    const nowC = Cesium.Cartographic.fromCartesian(pos);
+    if (id === "seam") {
+      infoBody.innerHTML = `<h3>Plate boundary</h3><p>Here two plates meet ${whenText(time)}. Where they pull apart, new sea floor forms; where they push together, crust is squeezed, folded or pulled down into the mantle.</p>`;
+      info.hidden = false;
+      return;
+    }
     const pi = Number(id.split("|")[1]);
-    const inv = Cesium.Matrix4.inverseTransformation(plateMatrix(pi, time, shown.step.time, new Cesium.Matrix4()), new Cesium.Matrix4());
-    const back = Cesium.Matrix4.multiplyByPoint(inv, pos, new Cesium.Cartesian3());
-    const c = Cesium.Cartographic.fromCartesian(back);
-    if (!c) return;
-    loadData(shown.step).then((data) => {
-      const cid = countryAt(data, Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude));
-      if (cid) (selected.has(cid) ? removeCountry : addCountry)(cid);
+    // Back to the keyframe map, and back to today's position
+    const inv = Cesium.Matrix4.inverseTransformation(plateMatrix(pi, time, step.time, new Cesium.Matrix4()), new Cesium.Matrix4());
+    const keyC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(inv, pos, new Cesium.Cartesian3()));
+    const toToday = Cesium.Matrix4.inverseTransformation(plateMatrix(pi, time, 0, new Cesium.Matrix4()), new Cesium.Matrix4());
+    const todayC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(toToday, pos, new Cesium.Cartesian3()));
+    loadData(step).then((data) => {
+      const klon = deg(keyC.longitude), klat = deg(keyC.latitude);
+      const e = elevAt(data, klon, klat);
+      const cid = countryAt(data, klon, klat);
+      const name = cid ? countryName[cid] || cid : null;
+      const moved = distanceKm(deg(nowC.longitude), deg(nowC.latitude), deg(todayC.longitude), deg(todayC.latitude));
+      const ground = e < 0 ? `Sea floor, about ${fmt(Math.round(-e / 100) * 100)} m deep` : `Land, about ${fmt(Math.round(e / 100) * 100)} m above sea level`;
+      const lat = deg(todayC.latitude), lon = deg(todayC.longitude);
+      const where = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}`;
+      const title = name ? `Part of today's ${name}` : e < 0 ? "Ocean" : "Land";
+      const movedText = Math.abs(time) < 0.25 ? "" : time > 0
+        ? `<p>This crust has since moved <strong>${fmt(moved)} km</strong> to reach where it is today (${where}).</p>`
+        : `<p>In this projection it will have moved <strong>${fmt(moved)} km</strong> from where it is today (${where}).</p>`;
+      infoBody.innerHTML = `<h3>${title}</h3><p class="muted">${whenText(time)[0].toUpperCase() + whenText(time).slice(1)}</p><p>${ground}.</p>${movedText}`;
+      if (cid) {
+        const btn = document.createElement("button");
+        btn.className = "action";
+        btn.textContent = selected.has(cid) ? `Remove ${name}` : `Highlight ${name}`;
+        btn.addEventListener("click", () => { (selected.has(cid) ? removeCountry : addCountry)(cid); info.hidden = true; });
+        infoBody.appendChild(btn);
+      }
+      info.hidden = false;
     });
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+  // ---------- Shareable state in the URL ----------
+  let saveTimer = null;
+  function saveStateSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveState, 400);
+  }
+  function saveState() {
+    const q = new URLSearchParams();
+    q.set("t", String(Math.round(time * 2) / 2));
+    if (selected.size) q.set("c", [...selected].map(([id, css]) => `${id}~${css.slice(1)}`).join(","));
+    if (mode !== "both") q.set("m", mode);
+    if (exaggeration !== 20) q.set("x", String(exaggeration));
+    if (!ui.borders.checked) q.set("nb", "1");
+    if (!ui.boundaries.checked) q.set("np", "1");
+    const c = viewer.camera.positionCartographic;
+    if (c) q.set("v", [Cesium.Math.toDegrees(c.longitude).toFixed(2), Cesium.Math.toDegrees(c.latitude).toFixed(2), Math.round(c.height / 1000), Math.round(Cesium.Math.toDegrees(viewer.camera.heading)), Math.round(Cesium.Math.toDegrees(viewer.camera.pitch))].join(","));
+    history.replaceState(null, "", `${location.pathname}?${q}`);
+  }
+  viewer.camera.moveEnd.addEventListener(saveStateSoon);
+  function loadState() {
+    const q = new URLSearchParams(location.search);
+    const legacy = q.get("countries");
+    const list = q.get("c") || legacy;
+    if (list) for (const part of list.split(",")) {
+      const [id, hex] = part.split("~");
+      if (countryName[id]) selected.set(id, hex && /^[0-9a-f]{6}$/i.test(hex) ? `#${hex}` : PALETTE[selected.size % PALETTE.length]);
+    }
+    if (["both", "crust", "ocean"].includes(q.get("m"))) {
+      mode = q.get("m");
+      document.querySelectorAll(".segmented button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mode === mode);
+        b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+      });
+    }
+    const x = Number(q.get("x"));
+    if (x >= 1 && x <= 40) { exaggeration = x; ui.relief.value = String(x); ui.reliefValue.textContent = `${x}×`; }
+    if (q.get("nb")) ui.borders.checked = false;
+    if (q.get("np")) { ui.boundaries.checked = false; ui.legend.style.display = "none"; }
+    const v = (q.get("v") || "").split(",").map(Number);
+    if (v.length === 5 && v.every(Number.isFinite)) {
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(v[0], v[1], v[2] * 1000),
+        orientation: { heading: Cesium.Math.toRadians(v[3]), pitch: Cesium.Math.toRadians(v[4]), roll: 0 },
+      });
+    }
+    const t = Number(q.get("t"));
+    return q.has("t") && Number.isFinite(t) ? t : 0;
+  }
+
+  $("share-btn").addEventListener("click", async () => {
+    saveState();
+    try {
+      await navigator.clipboard.writeText(location.href);
+      toast("Link copied. It opens at this time, view and countries.");
+    } catch {
+      prompt("Copy this link:", location.href);
+    }
+  });
+
+  // ---------- Save image ----------
+  $("save-btn").addEventListener("click", () => {
+    const once = () => {
+      scene.postRender.removeEventListener(once);
+      const src = scene.canvas;
+      const c = document.createElement("canvas");
+      c.width = src.width; c.height = src.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(src, 0, 0);
+      const s = Math.max(1, src.width / 1400);
+      ctx.font = `600 ${22 * s}px system-ui, sans-serif`;
+      ctx.fillStyle = "#fff";
+      ctx.shadowColor = "#000"; ctx.shadowBlur = 6 * s;
+      const when = whenText(time);
+      ctx.fillText(`Earth Timescaped · ${when[0].toUpperCase() + when.slice(1)}`, 24 * s, src.height - 60 * s);
+      ctx.font = `${14 * s}px system-ui, sans-serif`;
+      let x = 24 * s;
+      for (const [cid, css] of selected) {
+        ctx.fillStyle = css; ctx.fillRect(x, src.height - 40 * s, 12 * s, 12 * s);
+        ctx.fillStyle = "#fff"; const label = countryName[cid] || cid;
+        ctx.fillText(label, x + 18 * s, src.height - 29 * s);
+        x += ctx.measureText(label).width + 40 * s;
+      }
+      ctx.font = `${11 * s}px system-ui, sans-serif`;
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.fillText("Plates: Müller et al. 2022 · Elevation: Scotese & Wright 2018 · Borders: Natural Earth", 24 * s, src.height - 10 * s);
+      c.toBlob((blob) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `earth-timescaped-${Math.round(time * 2) / 2}Ma.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      });
+    };
+    scene.postRender.addEventListener(once);
+    scene.requestRender();
+  });
+
+  // ---------- Phone layout: fold the side panel away ----------
+  const panelToggle = $("panel-toggle");
+  panelToggle.addEventListener("click", () => {
+    const open = document.body.classList.toggle("panel-open");
+    panelToggle.setAttribute("aria-expanded", String(open));
+  });
 
   // ---------- About ----------
   $("about-btn").addEventListener("click", () => $("about").showModal());
 
   // ---------- Start ----------
-  const preset = new URLSearchParams(location.search).get("countries");
-  (preset ? preset.split(",") : []).forEach((c) => countryName[c] && selected.set(c, PALETTE[selected.size % PALETTE.length]));
+  const startTime = loadState();
+  ui.slider.value = String(T_OLD - startTime);
   renderSelected();
   updateBackdrop();
   drawTracks();
-  await setTime(0);
+  await setTime(startTime);
   window.__setTime = setTime;
   window.__ready = true;
 })();

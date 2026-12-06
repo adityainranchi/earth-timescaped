@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Earth Timescaped: 100 million years of moving continents</title>
+  <title>Earth Timescaped: 250 million years of moving continents</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="cesium/Widgets/widgets.css">
   <link rel="stylesheet" href="style.css">
@@ -18,6 +18,7 @@
     <p>Drag the timeline to watch the plates move.</p>
   </header>
 
+  <button id="panel-toggle" class="panel" aria-controls="controls" aria-expanded="false">☰ Layers &amp; countries</button>
   <aside class="panel" id="controls">
     <section>
       <h2>Show</h2>
@@ -46,7 +47,7 @@
       </div>
       <ul id="selected-countries"></ul>
       <label class="check"><input type="checkbox" id="toggle-tracks" checked> Show path through time</label>
-      <p class="hint" id="selected-hint">Pick one or more countries to highlight and trace them through time. Click a country on the globe to add it too.</p>
+      <p class="hint" id="selected-hint">Pick one or more countries to highlight and trace them through time. Click anywhere on the globe to see what was there.</p>
     </section>
   </aside>
 
@@ -54,21 +55,35 @@
     <button id="play" aria-label="Play">▶</button>
     <div class="slider-wrap">
       <div id="time-label" aria-live="polite">Today</div>
-      <input type="range" id="time-slider" min="0" max="15" step="1" value="10" aria-label="Time">
+      <div id="event-label" aria-live="polite"></div>
+      <div class="slider-track">
+        <div class="events" id="event-marks"></div>
+        <input type="range" id="time-slider" min="0" max="15" step="1" value="10" aria-label="Time">
+      </div>
       <div class="ticks" id="ticks"></div>
     </div>
   </footer>
 
   <div id="loading">Loading…</div>
 
-  <button id="about-btn" class="panel">About &amp; sources</button>
+  <div id="info" class="panel" role="dialog" aria-label="About this spot" hidden>
+    <button id="info-close" aria-label="Close">✕</button>
+    <div id="info-body"></div>
+  </div>
+
+  <div id="corner-tools">
+    <button id="about-btn" class="panel">About &amp; sources</button>
+    <button id="share-btn" class="panel">Copy link</button>
+    <button id="save-btn" class="panel">Save image</button>
+  </div>
   <dialog id="about">
     <h2>About this map</h2>
     <p>Positions of plates and plate boundaries come from the plate reconstruction model of
       Müller et al. (2022), built on Merdith et al. (2021), computed with pyGPlates. Today's country borders
       are carried back in time with the plates they sit on.</p>
-    <p>The map is rebuilt every 5 million years (10 in the future). In between, each plate is turned
-      smoothly with its own rotation from the model, so thin seams can open where plates pull apart.</p>
+    <p>The map is rebuilt every 5 million years back to 100 Ma, every 10 million years before that and in the
+      future. In between, each plate is turned smoothly with its own rotation from the model, and crust along
+      plate edges stretches or squeezes, so where plates pull apart new sea floor appears to grow.</p>
     <p>Mountains, valleys and sea floor for each era come from the PALEOMAP PaleoDEMs (Scotese &amp; Wright 2018),
       re-aligned onto the same plates. Heights are exaggerated so relief shows from space; use the slider to change it.
       The elevation grid is 1° (about 110 km), so it shows mountain ranges, not individual peaks.</p>

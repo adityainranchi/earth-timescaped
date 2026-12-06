@@ -63,16 +63,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 .ticks span.future { color: var(--accent); }
 
 #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--panel); padding: 10px 16px; border-radius: 8px; z-index: 6; font-size: 14px; display: none; }
-#about-btn { left: 16px; bottom: 18px; padding: 8px 12px; color: var(--text); font-size: 12px; cursor: pointer; }
+#corner-tools { position: absolute; left: 16px; bottom: 18px; z-index: 5; display: flex; flex-direction: column; gap: 6px; }
+#corner-tools .panel { position: static; padding: 8px 12px; color: var(--text); font-size: 12px; cursor: pointer; text-align: left; }
+#corner-tools .panel:hover { border-color: var(--accent); }
 dialog#about { max-width: 520px; background: #151b26; color: var(--text); border: 1px solid var(--border); border-radius: 12px; font-size: 14px; line-height: 1.5; }
 dialog#about a { color: var(--accent); }
 dialog#about button { background: var(--accent); border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
 
 @media (max-width: 720px) {
-  #controls { top: auto; bottom: 120px; right: 8px; left: 8px; width: auto; max-height: 38%; }
-  #title { left: 8px; top: 8px; }
   #title p { display: none; }
-  #about-btn { display: none; }
 }
 
 .relief { display: block; font-size: 13px; margin: 4px 0 8px; }
@@ -83,3 +82,43 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
 .track-label { position: absolute; left: 0; top: 0; font-size: 12px; color: #fff; white-space: nowrap;
   text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
 .track-label.strong { font-size: 14px; font-weight: 600; }
+
+/* Timeline events */
+#event-label { text-align: center; font-size: 12px; color: var(--accent); min-height: 16px; margin-bottom: 2px; }
+.slider-track { position: relative; }
+.events { position: absolute; left: 0; right: 0; top: -2px; height: 6px; pointer-events: none; }
+.events span { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); transform: translateX(-50%); opacity: 0.8; }
+
+/* Distance / speed under each selected country */
+#selected-countries li { flex-wrap: wrap; }
+#selected-countries .stats { flex-basis: 100%; padding-left: 34px; font-size: 11px; color: var(--muted); margin-top: -2px; }
+
+/* Info popup */
+#info { left: 16px; top: 100px; width: 300px; padding: 14px 16px; font-size: 13px; line-height: 1.45; }
+#info h3 { margin: 0 0 6px; font-size: 16px; }
+#info p { margin: 4px 0; }
+#info .muted { color: var(--muted); font-size: 12px; }
+#info button.action { margin-top: 8px; background: var(--accent); color: #1b1300; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-weight: 600; }
+#info-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; }
+
+#panel-toggle { display: none; }
+#toast { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; z-index: 20; font-size: 13px; }
+
+/* Phones and small tablets */
+@media (max-width: 720px) {
+  #title { left: 8px; top: 8px; padding: 8px 12px; }
+  #title h1 { font-size: 16px; }
+  #panel-toggle { display: block; top: 8px; right: 8px; padding: 10px 12px; color: var(--text); font-size: 13px; cursor: pointer; }
+  #controls { display: none; top: 56px; bottom: auto; left: 8px; right: 8px; width: auto; max-height: calc(100% - 230px); }
+  body.panel-open #controls { display: block; }
+  body.panel-open #corner-tools, body.panel-open #info { display: none; }
+  #timeline { width: calc(100% - 16px); bottom: 8px; padding: 8px 10px 6px; gap: 10px; }
+  #play { width: 44px; height: 44px; }
+  #time-slider { height: 28px; }
+  #time-label { font-size: 14px; }
+  .ticks { font-size: 10px; }
+  #corner-tools { left: 8px; right: 8px; bottom: 128px; flex-direction: row; justify-content: center; }
+  #corner-tools .panel { padding: 8px 10px; }
+  #info { left: 8px; right: 8px; top: auto; bottom: 172px; width: auto; }
+  .segmented button, .check, #selected-countries button { min-height: 36px; }
+}

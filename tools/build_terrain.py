@@ -33,7 +33,7 @@ import pygplates
 RES = 0.5
 STAGE = 10.0
 MESH_STRIDE = 2  # mesh = 1 degree
-MAX_AGE = 100
+MAX_AGE = 250
 FUTURE_MAX = 50
 
 muller_dir, paleomap_dir, dem_path, data_dir = sys.argv[1:5]

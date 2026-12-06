@@ -1,7 +1,7 @@
 # Earth Timescaped
 
 A static website: a 3D globe showing how the continents, plates and today's countries moved over the last
-100 million years, plus a 50-million-year projection into the future.
+250 million years, plus a 50-million-year projection into the future.
 
 ## Run it locally
 Any static web server works, for example:
@@ -18,7 +18,7 @@ Upload the whole folder to GitHub Pages, Cloudflare Pages or Netlify. No backend
 - `cesium/`: CesiumJS 1.148 library files
 - `data/`: pre-built time slices (see `data` README in the project files)
 
-Link straight to countries with `?countries=IND,JPN,MDG`.
+Links carry the view: `?t=52&c=IND~f2b84b,AUS` opens 52 Ma with India (custom colour) and Australia highlighted. The "Copy link" button builds these. The older `?countries=IND,JPN` form still works.
 
 ## Rebuilding the data
 See `data/README.md` and `tools/build_data.py`.

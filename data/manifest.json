@@ -2,6 +2,171 @@
  "model": "Müller et al. 2022 (mantle reference frame)",
  "steps": [
   {
+   "time": 250,
+   "label": "250Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_250Ma.geojson",
+    "boundaries": "boundaries_250Ma.geojson",
+    "elevation": "elev_250Ma.bin",
+    "plates": "plates_250Ma.bin"
+   }
+  },
+  {
+   "time": 240,
+   "label": "240Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_240Ma.geojson",
+    "boundaries": "boundaries_240Ma.geojson",
+    "elevation": "elev_240Ma.bin",
+    "plates": "plates_240Ma.bin"
+   }
+  },
+  {
+   "time": 230,
+   "label": "230Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_230Ma.geojson",
+    "boundaries": "boundaries_230Ma.geojson",
+    "elevation": "elev_230Ma.bin",
+    "plates": "plates_230Ma.bin"
+   }
+  },
+  {
+   "time": 220,
+   "label": "220Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_220Ma.geojson",
+    "boundaries": "boundaries_220Ma.geojson",
+    "elevation": "elev_220Ma.bin",
+    "plates": "plates_220Ma.bin"
+   }
+  },
+  {
+   "time": 210,
+   "label": "210Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_210Ma.geojson",
+    "boundaries": "boundaries_210Ma.geojson",
+    "elevation": "elev_210Ma.bin",
+    "plates": "plates_210Ma.bin"
+   }
+  },
+  {
+   "time": 200,
+   "label": "200Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_200Ma.geojson",
+    "boundaries": "boundaries_200Ma.geojson",
+    "elevation": "elev_200Ma.bin",
+    "plates": "plates_200Ma.bin"
+   }
+  },
+  {
+   "time": 190,
+   "label": "190Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_190Ma.geojson",
+    "boundaries": "boundaries_190Ma.geojson",
+    "elevation": "elev_190Ma.bin",
+    "plates": "plates_190Ma.bin"
+   }
+  },
+  {
+   "time": 180,
+   "label": "180Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_180Ma.geojson",
+    "boundaries": "boundaries_180Ma.geojson",
+    "elevation": "elev_180Ma.bin",
+    "plates": "plates_180Ma.bin"
+   }
+  },
+  {
+   "time": 170,
+   "label": "170Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_170Ma.geojson",
+    "boundaries": "boundaries_170Ma.geojson",
+    "elevation": "elev_170Ma.bin",
+    "plates": "plates_170Ma.bin"
+   }
+  },
+  {
+   "time": 160,
+   "label": "160Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_160Ma.geojson",
+    "boundaries": "boundaries_160Ma.geojson",
+    "elevation": "elev_160Ma.bin",
+    "plates": "plates_160Ma.bin"
+   }
+  },
+  {
+   "time": 150,
+   "label": "150Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_150Ma.geojson",
+    "boundaries": "boundaries_150Ma.geojson",
+    "elevation": "elev_150Ma.bin",
+    "plates": "plates_150Ma.bin"
+   }
+  },
+  {
+   "time": 140,
+   "label": "140Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_140Ma.geojson",
+    "boundaries": "boundaries_140Ma.geojson",
+    "elevation": "elev_140Ma.bin",
+    "plates": "plates_140Ma.bin"
+   }
+  },
+  {
+   "time": 130,
+   "label": "130Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_130Ma.geojson",
+    "boundaries": "boundaries_130Ma.geojson",
+    "elevation": "elev_130Ma.bin",
+    "plates": "plates_130Ma.bin"
+   }
+  },
+  {
+   "time": 120,
+   "label": "120Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_120Ma.geojson",
+    "boundaries": "boundaries_120Ma.geojson",
+    "elevation": "elev_120Ma.bin",
+    "plates": "plates_120Ma.bin"
+   }
+  },
+  {
+   "time": 110,
+   "label": "110Ma",
+   "future": false,
+   "files": {
+    "countries": "countries_110Ma.geojson",
+    "boundaries": "boundaries_110Ma.geojson",
+    "elevation": "elev_110Ma.bin",
+    "plates": "plates_110Ma.bin"
+   }
+  },
+  {
    "time": 100,
    "label": "100Ma",
    "future": false,
@@ -768,7 +933,7 @@
   ],
   "times": [
    -50,
-   100
+   250
   ],
   "rotations": "rotations.bin",
   "meshStride": 2,

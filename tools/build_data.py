@@ -20,7 +20,9 @@ from shapely.geometry import Polygon, shape
 
 STEP = 5  # past keyframes (the PaleoDEMs come every 5 Myr)
 FUTURE_STEP = 10
-MAX_AGE = 100
+MAX_AGE = 250
+DENSE_AGE = 100  # every STEP Myr up to here, then every DEEP_STEP
+DEEP_STEP = 10
 FUTURE_MAX = 50
 STAGE = 10.0  # Myr window used to extrapolate future motion
 DECIMALS = 2
@@ -249,7 +251,8 @@ def plate_boundaries(time):
 
 
 manifest = {"model": "Müller et al. 2022 (mantle reference frame)", "steps": []}
-times = list(range(-FUTURE_MAX, 0, FUTURE_STEP)) + list(range(0, MAX_AGE + 1, STEP))
+times = (list(range(-FUTURE_MAX, 0, FUTURE_STEP)) + list(range(0, DENSE_AGE + 1, STEP))
+         + list(range(DENSE_AGE + DEEP_STEP, MAX_AGE + 1, DEEP_STEP)))
 for t in sorted(times, key=lambda x: -x):  # 100 Ma .. 0 .. -50 (future)
     label = f"{t}Ma" if t >= 0 else f"plus{-t}Myr"
     if t >= 0:
