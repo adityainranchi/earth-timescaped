@@ -1,13 +1,13 @@
 """Magnetic poles and polarity reversals for the viewer.
 
-Usage: python3 -I tools/build_poles.py <muller2022 dir> <PALEOMAP_Global_Plate_Model dir> <Gee_and_Kent2007_timescale.txt> data/
+Usage: python3 -I tools/build_poles.py <muller2022 dir> <merdith2021 dir> <Gee_and_Kent2007_timescale.txt> data/
 
 * Pole position: averaged over a few thousand years, Earth's magnetic field lines up with the
-  spin axis (the "geocentric axial dipole"). PALEOMAP is a palaeomagnetic reference frame, so its
-  north is that time-averaged magnetic north. The globe is drawn in the Muller et al. 2022 mantle
-  frame. Taking Africa's position in both models gives the rotation from one frame to the other,
-  and so where the magnetic poles sat over the mantle at each time (true polar wander + model
-  differences). Future steps keep today's axis.
+  spin axis (the "geocentric axial dipole"). Merdith et al. 2021 is the same plate model as
+  Muller et al. 2022 but in a palaeomagnetic reference frame, so its north is that time-averaged
+  magnetic north. The globe is drawn in the Muller 2022 mantle frame. Taking Africa's position
+  in both gives the rotation from one frame to the other, and so where the magnetic poles sat
+  over the mantle at each time (true polar wander). Future steps keep today's axis.
 * Polarity: Gee & Kent (2007) timescale, 0 to 157.5 Ma (Cande & Kent 1995 + Channell et al. 1995).
   Older than that the sea-floor record is gone, so no sequence is given.
 """
@@ -15,12 +15,12 @@ import glob, json, os, re, sys
 import numpy as np
 import pygplates
 
-muller_dir, paleomap_dir, ts_file, out_dir = sys.argv[1:5]
+muller_dir, merdith_dir, ts_file, out_dir = sys.argv[1:5]
 m_rot = pygplates.RotationModel(sorted(glob.glob(os.path.join(muller_dir, "Rotations", "*.rot"))))
-p_rot = pygplates.RotationModel(os.path.join(paleomap_dir, "PALEOMAP_PlateModel.rot"))
+p_rot = pygplates.RotationModel(sorted(glob.glob(os.path.join(merdith_dir, "Rotations", "*.rot"))))
 
 poles = []
-for t in range(0, 251):
+for t in range(0, 1001):
     if t == 0:
         lat, lon = 90.0, 0.0
     else:
@@ -46,7 +46,7 @@ for a, b, n in normal:
         merged.append([a, b, n])
 end = 157.53
 out = {
-    "source": "Pole: PALEOMAP (Scotese & Wright 2018) palaeomagnetic frame mapped into the Muller et al. 2022 mantle frame via Africa. Polarity: Gee & Kent 2007 (Treatise on Geophysics).",
+    "source": "Pole: Merdith et al. 2021 palaeomagnetic frame mapped into the Muller et al. 2022 mantle frame via Africa. Polarity: Gee & Kent 2007 (Treatise on Geophysics).",
     "poles": poles,
     "normal": [[a, b, n] for a, b, n in merged],
     "recordEnds": end,

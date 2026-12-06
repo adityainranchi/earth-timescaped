@@ -18,8 +18,8 @@ Output: elev_<label>.bin, Int16 little-endian metres, RES-degree grid, rows from
 
 For smooth sliding between keyframes it also writes, per keyframe, plates_<label>.bin
 (Uint16 index of the plate under every mesh vertex, mesh = every MESH_STRIDE-th grid
-node) and one rotations.bin: Float32 unit quaternions [plate][time][x, y, z, w] taking
-present-day positions to each whole Myr from -FUTURE_MAX to MAX_AGE.
+node) and rot_<label>.bin: Float32 unit quaternions [plate][time][x, y, z, w] taking
+present-day positions to each whole Myr between the neighbouring keyframes.
 """
 import glob
 import json
@@ -33,7 +33,8 @@ import pygplates
 RES = 0.5
 STAGE = 10.0
 MESH_STRIDE = 2  # mesh = 1 degree
-MAX_AGE = 250
+MAX_AGE = 1000
+DEM_MAX = 540  # PaleoDEMs stop here; older steps get simple land/sea shapes
 FUTURE_MAX = 50
 
 muller_dir, paleomap_dir, dem_path, data_dir = sys.argv[1:5]
@@ -109,18 +110,37 @@ def muller_partitioner(t, features):
     return pygplates.PlatePartitioner(moved, pygplates.RotationModel([]), reconstruction_time=0.0)
 
 
+def synthetic(cont):
+    """No elevation data this far back: continents as low plains rising gently inland,
+    a shallow shelf at their edges, and an even deep-ocean floor."""
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
+    pad = np.concatenate([cont[:, -40:], cont, cont[:, :40]], axis=1)  # wrap in longitude
+    d_in = distance_transform_edt(pad)[:, 40:-40] * RES      # degrees inland
+    d_out = distance_transform_edt(~pad)[:, 40:-40] * RES    # degrees offshore
+    land = np.where(d_in < 1.0, -120 + 220 * d_in, np.minimum(100 + 45 * (d_in - 1.0), 700))
+    sea = np.maximum(-200 - 1400 * d_out, -4200)
+    elev = np.where(cont, land, sea)
+    return gaussian_filter(elev, 1.0, mode=("nearest", "wrap"))
+
+
 def build(t):
     dem_age = max(t, 0)
     parts = [muller_partitioner(t, m_cont), muller_partitioner(t, m_static)]
     rot_cache, prot_cache = {}, {}
     plate_grid = np.zeros(LAT.size, dtype=np.int64)
+    cont = np.zeros(LAT.size, dtype=bool)
     src_lon = LON.copy().ravel()
     src_lat = LAT.copy().ravel()
     flat_lat, flat_lon = LAT.ravel(), LON.ravel()
     for i in range(flat_lat.size):
         q = pygplates.PointOnSphere(float(flat_lat[i]), float(flat_lon[i]))
-        hit = parts[0].partition_point(q) or parts[1].partition_point(q)
+        chit = parts[0].partition_point(q)
+        hit = chit or parts[1].partition_point(q)
         if hit is None:
+            continue
+        cont[i] = chit is not None
+        if t > DEM_MAX:
+            plate_grid[i] = hit.get_feature().get_reconstruction_plate_id()
             continue
         pid = hit.get_feature().get_reconstruction_plate_id()
         plate_grid[i] = pid
@@ -142,7 +162,10 @@ def build(t):
             prot_cache[ppid] = p_rot.get_rotation(float(dem_age), ppid)
         qp = prot_cache[ppid] * p0
         src_lat[i], src_lon[i] = qp.to_lat_lon()
-    elev = sample(dem_age, src_lon, src_lat).reshape(H, W)
+    if t > DEM_MAX:
+        elev = synthetic(cont.reshape(H, W))
+    else:
+        elev = sample(dem_age, src_lon, src_lat).reshape(H, W)
     return np.clip(np.round(elev), -11000, 9000).astype("<i2"), plate_grid.reshape(H, W)
 
 
@@ -152,7 +175,7 @@ with open(manifest_path) as fh:
 plate_grids = {}
 for step in manifest["steps"]:
     t = step["time"]
-    if t > 0 and t not in dems:
+    if 0 < t <= DEM_MAX and t not in dems:
         raise SystemExit(f"No PaleoDEM for {t} Ma")
     elev, plates = build(t)
     name = f"elev_{step['label']}.bin"
@@ -162,16 +185,9 @@ for step in manifest["steps"]:
     print(step["label"], int(elev.min()), int(elev.max()), flush=True)
 
 # ---- Plate motion for smooth sliding ----
-plate_ids = sorted({0} | {int(p) for g in plate_grids.values() for p in np.unique(g)})
-index_of = {pid: i for i, pid in enumerate(plate_ids)}
-for step in manifest["steps"]:
-    g = plate_grids[step["label"]]
-    idx = np.vectorize(index_of.get)(g).astype("<u2")
-    name = f"plates_{step['label']}.bin"
-    idx.tofile(os.path.join(data_dir, name))
-    step["files"]["plates"] = name
-
-times = list(range(-FUTURE_MAX, MAX_AGE + 1))
+# Each keyframe gets its own small rotation table, covering every whole Myr between its
+# neighbouring keyframes, for just the plates on its mesh. plates_<label>.bin holds the
+# index into that table for every mesh vertex.
 
 
 def quaternion(rot):
@@ -183,31 +199,43 @@ def quaternion(rot):
     return (x * s_, y * s_, z * s_, np.cos(angle / 2))
 
 
-quats = np.zeros((len(plate_ids), len(times), 4), dtype="<f4")
-for i, pid in enumerate(plate_ids):
-    prev = None
-    for j, t in enumerate(times):
-        if pid == 0:
-            q = (0.0, 0.0, 0.0, 1.0)
-        elif t >= 0:
-            q = quaternion(m_rot.get_rotation(float(t), pid))
-        else:
-            q = quaternion(future_rotation(pid, -t))
-        q = np.array(q)
-        if prev is not None and np.dot(q, prev) < 0:
-            q = -q  # keep neighbouring quaternions on the same side for smooth interpolation
-        quats[i, j] = q
-        prev = q
-quats.tofile(os.path.join(data_dir, "rotations.bin"))
+def rotation_at(pid, t):
+    if pid == 0:
+        return (0.0, 0.0, 0.0, 1.0)
+    if t >= 0:
+        return quaternion(m_rot.get_rotation(float(t), pid))
+    return quaternion(future_rotation(pid, -t))
+
+
+key_times = sorted(step["time"] for step in manifest["steps"])
+for step in manifest["steps"]:
+    t = step["time"]
+    k = key_times.index(t)
+    t0 = key_times[max(0, k - 1)]
+    t1 = key_times[min(len(key_times) - 1, k + 1)]
+    g = plate_grids[step["label"]]
+    ids = sorted({0} | {int(p) for p in np.unique(g)})
+    index_of = {pid: i for i, pid in enumerate(ids)}
+    np.vectorize(index_of.get)(g).astype("<u2").tofile(os.path.join(data_dir, f"plates_{step['label']}.bin"))
+    step["files"]["plates"] = f"plates_{step['label']}.bin"
+    times = list(range(t0, t1 + 1))
+    quats = np.zeros((len(ids), len(times), 4), dtype="<f4")
+    for i, pid in enumerate(ids):
+        prev = None
+        for j, tt in enumerate(times):
+            q = np.array(rotation_at(pid, tt))
+            if prev is not None and np.dot(q, prev) < 0:
+                q = -q  # keep neighbouring quaternions on the same side for smooth interpolation
+            quats[i, j] = q
+            prev = q
+    quats.tofile(os.path.join(data_dir, f"rot_{step['label']}.bin"))
+    step["files"]["rotations"] = f"rot_{step['label']}.bin"
+    step["motion"] = {"t0": t0, "t1": t1, "plates": len(ids)}
 manifest["motion"] = {
-    "plates": plate_ids,
-    "times": [times[0], times[-1]],
-    "rotations": "rotations.bin",
     "meshStride": MESH_STRIDE,
     "meshWidth": int(plate_grids[manifest["steps"][0]["label"]].shape[1]),
     "meshHeight": int(plate_grids[manifest["steps"][0]["label"]].shape[0]),
 }
-print("plates", len(plate_ids))
 
 manifest["terrain"] = {
     "format": "int16le",

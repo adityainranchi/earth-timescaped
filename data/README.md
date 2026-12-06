@@ -3,7 +3,7 @@
 Static GeoJSON slices for the globe viewer. No backend needed: the site loads these files directly.
 
 ## Time steps
-- Past: every 5 Myr from 100 Ma to today and every 10 Myr from 250 Ma to 100 Ma (`250Ma` ... `0Ma`), reconstructed with pyGPlates. Before ~100 Ma the PaleoDEM sea floor is a flat placeholder depth (that is how the source data is).
+- Past: every 5 Myr from 100 Ma to today every 10 Myr from 540 Ma to 100 Ma and every 20 Myr from 1000 Ma to 540 Ma (`1000Ma` ... `0Ma`), reconstructed with pyGPlates. Before ~100 Ma the PaleoDEM sea floor is a flat placeholder depth (that is how the source data is). Before 540 Ma there are no PaleoDEMs: `build_terrain.py` draws continents as plain lowlands with shelves and an even ocean floor.
 - Future: `plus10Myr` ... `plus50Myr`. A **projection**: each plate keeps moving the way it moved over the last 10 Myr. Countries move as one block with their main plate. Collisions are not modelled, so in the far future some landmasses overlap (for example India slides under China's outline).
 
 ## Files per step (see `manifest.json`)
@@ -15,8 +15,8 @@ Static GeoJSON slices for the globe viewer. No backend needed: the site loads th
 Coordinates are lon/lat (WGS84), split at the dateline.
 
 - `elev_<step>.bin`: elevation in metres (Int16, little-endian) on a 0.5° grid, rows 90N→90S, columns 180W→180E; size and layout in `manifest.json` → `terrain`. Era-specific mountains, valleys and sea floor from the PALEOMAP PaleoDEMs, re-aligned onto the Müller et al. 2022 plates (see `tools/build_terrain.py`). Future steps carry today's DEM forward with the plates.
-- `plates_<step>.bin`: plate index for each mesh vertex (Uint16, 1° grid), and `rotations.bin`: each plate's rotation (Float32 quaternion x,y,z,w) for every 1 Myr from +50 to 250 Ma. The viewer uses these to slide between keyframes smoothly.
-- `magnetic.json`: time-averaged magnetic pole position over the mantle for every 1 Myr (PALEOMAP palaeomagnetic frame mapped into the Müller mantle frame via Africa), plus normal-polarity intervals 0–157.5 Ma from Gee & Kent (2007). Built by `tools/build_poles.py`.
+- `plates_<step>.bin`: index into that step's plate table for each mesh vertex (Uint16, 1° grid), and `rot_<step>.bin`: rotation of each of those plates (Float32 quaternion x,y,z,w, present day to time t) for every 1 Myr between the neighbouring steps (`motion.t0`..`t1` in the manifest). The viewer uses these to slide between keyframes smoothly.
+- `magnetic.json`: time-averaged magnetic pole position over the mantle for every 1 Myr (Merdith et al. 2021 palaeomagnetic frame mapped into the Müller 2022 mantle frame via Africa, 0–1000 Ma), plus normal-polarity intervals 0–157.5 Ma from Gee & Kent (2007). Built by `tools/build_poles.py`.
 - `tracks.json`: each country's centre at every step, for drawing its path.
 
 ## Rebuild

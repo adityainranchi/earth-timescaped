@@ -12,7 +12,7 @@
 
   const MANTLE_DEPTH = -7000; // metres; where removed crust or ocean is cut down to
   const PALETTE = ["#f2b84b", "#e8505b", "#3fb6a8", "#8f6fff", "#ff8c42", "#4ea3ff", "#d65db1", "#9bd14b"];
-  const PLAY_SPEED = 6; // million years per second
+  const PLAY_SPEED = 11; // slider units per second (the whole timeline is 1000 units)
 
   // ---------- Viewer ----------
   const viewer = new Cesium.Viewer("globe", {
@@ -84,11 +84,10 @@
     legend: $("boundary-legend"), tracks: $("toggle-tracks"), relief: $("relief"), reliefValue: $("relief-value"),
   };
 
-  const [manifest, countryIndex, tracks, rotations] = await Promise.all([
+  const [manifest, countryIndex, tracks] = await Promise.all([
     fetch("data/manifest.json").then((r) => r.json()),
     fetch("data/countries_index.json").then((r) => r.json()),
     fetch("data/tracks.json").then((r) => r.json()),
-    fetch("data/rotations.bin").then((r) => r.arrayBuffer()).then((b) => new Float32Array(b)),
   ]);
   const T = manifest.terrain;
   const M = manifest.motion;
@@ -103,27 +102,57 @@
   let selectionVersion = 0;
 
   // ---------- Timeline ----------
-  const SPAN = T_OLD - T_NEW;
+  // The slider is stretched so recent times get more room: [time, slider position 0..SPAN]
+  const SPAN = 1000;
+  const KNOTS = [[T_OLD, 0], [540, 140], [250, 320], [100, 550], [0, 920], [T_NEW, SPAN]].filter(([t]) => t <= T_OLD && t >= T_NEW);
+  function toPos(t) {
+    for (let i = 0; i < KNOTS.length - 1; i++) {
+      const [ta, pa] = KNOTS[i], [tb, pb] = KNOTS[i + 1];
+      if (t >= tb) return pa + ((ta - t) / (ta - tb)) * (pb - pa);
+    }
+    return SPAN;
+  }
+  function toTime(p) {
+    for (let i = 0; i < KNOTS.length - 1; i++) {
+      const [ta, pa] = KNOTS[i], [tb, pb] = KNOTS[i + 1];
+      if (p <= pb) return ta - ((p - pa) / (pb - pa)) * (ta - tb);
+    }
+    return T_NEW;
+  }
   ui.slider.min = "0";
   ui.slider.max = String(SPAN);
-  ui.slider.step = "0.5";
-  ui.slider.value = String(T_OLD - time);
-  [250, 200, 150, 100, 50, 0, -50].forEach((t) => {
+  ui.slider.step = "0.25";
+  ui.slider.value = String(toPos(time));
+  [1000, 540, 250, 100, 0, -50].forEach((t) => {
+    if (t > T_OLD || t < T_NEW) return;
     const el = document.createElement("span");
-    el.style.left = `${((T_OLD - t) / SPAN) * 100}%`;
-    el.textContent = t === 0 ? "Now" : t > 0 ? `${t} Ma` : `+${-t}`;
+    el.style.left = `${(toPos(t) / SPAN) * 100}%`;
+    el.textContent = t === 0 ? "Now" : t === 1000 ? "1 bn yrs" : t > 0 ? `${t} Ma` : `+${-t}`;
     if (t < 0) el.classList.add("future");
     ui.ticks.appendChild(el);
   });
   function describe(t) {
     const r = Math.round(t * 2) / 2;
     if (Math.abs(r) < 0.25) return "Today";
-    if (r > 0) return `${r} million years ago`;
+    if (r >= 1000) return "1 billion years ago";
+    if (r > 0) return `${r >= 100 ? Math.round(r) : r} million years ago`;
     return `${-r} million years from now<span class="proj">projection</span>`;
   }
 
   // ---------- Key events on the timeline ----------
   const EVENTS = [
+    [1000, "Rodinia: almost all land is joined in one supercontinent"],
+    [900, "Rodinia is complete; life is still mostly single-celled and in the sea"],
+    [800, "Rodinia starts to tear apart"],
+    [717, "Snowball Earth: ice reaches close to the equator (Sturtian glaciation)"],
+    [650, "A second Snowball Earth (Marinoan glaciation)"],
+    [570, "Ediacaran life: the first large, soft-bodied animals"],
+    [539, "Cambrian explosion: most animal groups appear; Gondwana is assembling"],
+    [445, "End-Ordovician extinction during a short ice age"],
+    [420, "Plants and animals spread onto land; Iapetus Ocean closes"],
+    [372, "Late Devonian extinction hits reefs and fish"],
+    [335, "Pangaea comes together as Gondwana collides with Laurussia"],
+    [300, "Coal forests cover the tropics; the Central Pangaean Mountains rise"],
     [252, "End-Permian mass extinction, the largest in Earth's history, as Pangaea is assembled"],
     [230, "The first dinosaurs appear on Pangaea"],
     [201, "Central Atlantic starts to open as Pangaea begins to split; end-Triassic extinction"],
@@ -147,13 +176,14 @@
   for (const [t, text] of EVENTS) {
     if (t > T_OLD || t < T_NEW) continue;
     const dot = document.createElement("span");
-    dot.style.left = `${((T_OLD - t) / SPAN) * 100}%`;
+    dot.style.left = `${(toPos(t) / SPAN) * 100}%`;
     dot.title = `${t > 0 ? t + " Ma" : "+" + -t + " Myr"}: ${text}`;
     eventMarks.appendChild(dot);
   }
   function updateEvent(t) {
     let best = null;
-    for (const e of EVENTS) if (Math.abs(e[0] - t) <= 3 && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
+    const win = t > 540 ? 25 : t > 250 ? 10 : 3;
+    for (const e of EVENTS) if (Math.abs(e[0] - t) <= win && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
     eventLabel.textContent = best ? best[1] : "";
   }
 
@@ -174,15 +204,15 @@
   }
 
   // ---------- Plate rotations ----------
-  const NT = M.times[1] - M.times[0] + 1;
-  function quatAt(pi, t, out) {
-    const f = Math.min(Math.max(t, M.times[0]), M.times[1]) - M.times[0];
-    const i = Math.min(Math.floor(f), NT - 2), u = f - i;
-    const a = (pi * NT + i) * 4, b = a + 4;
-    let x = rotations[a] * (1 - u) + rotations[b] * u;
-    let y = rotations[a + 1] * (1 - u) + rotations[b + 1] * u;
-    let z = rotations[a + 2] * (1 - u) + rotations[b + 2] * u;
-    let w = rotations[a + 3] * (1 - u) + rotations[b + 3] * u;
+  // Each keyframe has its own table: rot.q = Float32 [plate][Myr from rot.t0 to rot.t1][x,y,z,w]
+  function quatAt(rot, pi, t, out) {
+    const f = Math.min(Math.max(t, rot.t0), rot.t1) - rot.t0;
+    const i = Math.max(0, Math.min(Math.floor(f), rot.nt - 2)), u = rot.nt > 1 ? f - i : 0;
+    const q = rot.q, a = (pi * rot.nt + i) * 4, b = rot.nt > 1 ? a + 4 : a;
+    let x = q[a] * (1 - u) + q[b] * u;
+    let y = q[a + 1] * (1 - u) + q[b + 1] * u;
+    let z = q[a + 2] * (1 - u) + q[b + 2] * u;
+    let w = q[a + 3] * (1 - u) + q[b + 3] * u;
     const n = Math.hypot(x, y, z, w) || 1;
     out.x = x / n; out.y = y / n; out.z = z / n; out.w = w / n;
     return out;
@@ -190,9 +220,11 @@
   const qa = new Cesium.Quaternion(), qb = new Cesium.Quaternion(), qr = new Cesium.Quaternion();
   const m3 = new Cesium.Matrix3();
   // Rotation moving material on plate pi from its keyframe position (tk) to time t
-  function plateMatrix(pi, t, tk, result) {
-    quatAt(pi, t, qa);
-    quatAt(pi, tk, qb);
+  function plateMatrix(rot, pi, t, tk, result) {
+    quatAt(rot, pi, t, qa);
+    // tk === null: from today's position (the tables hold present-day -> time t)
+    if (tk === null) Cesium.Quaternion.clone(Cesium.Quaternion.IDENTITY, qb);
+    else quatAt(rot, pi, tk, qb);
     Cesium.Quaternion.conjugate(qb, qb);
     Cesium.Quaternion.multiply(qa, qb, qr);
     Cesium.Matrix3.fromQuaternion(qr, m3);
@@ -205,8 +237,9 @@
     if (!dataCache.has(step.label)) {
       const json = (k) => (step.files[k] ? fetch(`data/${step.files[k]}`).then((r) => r.json()) : null);
       const bin = (k, Type) => fetch(`data/${step.files[k]}`).then((r) => r.arrayBuffer()).then((b) => new Type(b));
-      dataCache.set(step.label, Promise.all([bin("elevation", Int16Array), bin("plates", Uint16Array), json("countries"), json("boundaries")])
-        .then(([elev, plates, countries, boundaries]) => {
+      dataCache.set(step.label, Promise.all([bin("elevation", Int16Array), bin("plates", Uint16Array), json("countries"), json("boundaries"), bin("rotations", Float32Array)])
+        .then(([elev, plates, countries, boundaries, q]) => {
+          const rot = { q, t0: step.motion.t0, t1: step.motion.t1, nt: step.motion.t1 - step.motion.t0 + 1 };
           for (const f of countries.features) {
             let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
             for (const poly of f.geometry.coordinates) for (const [x, y] of poly[0]) {
@@ -214,7 +247,7 @@
             }
             f.bbox = [x0, y0, x1, y1];
           }
-          return { elev, plates, countries, boundaries, static: {} };
+          return { elev, plates, countries, boundaries, rot, static: {} };
         }));
     }
     return dataCache.get(step.label);
@@ -389,6 +422,7 @@
       entry.appearance = appearance;
       const built = buildPieces(data);
       entry.seam = built.seam;
+      entry.rot = data.rot;
       entry.seamPrim = null;
       entry.prims = built.pieces.map(({ pi, geometry }) => ({
         pi,
@@ -442,7 +476,7 @@
   function placeBundle(b) {
     const tk = b.step.time;
     for (const { pi, prim } of b.prims) {
-      prim.modelMatrix = plateMatrix(pi, time, tk, prim.modelMatrix || new Cesium.Matrix4());
+      prim.modelMatrix = plateMatrix(b.rot, pi, time, tk, prim.modelMatrix || new Cesium.Matrix4());
     }
     scheduleSeam(b);
   }
@@ -469,7 +503,7 @@
     for (let i = 0; i < n; i++) {
       const pi = seam.plates[i];
       let m = seamMats.get(pi);
-      if (!m) seamMats.set(pi, (m = plateMatrix(pi, time, b.step.time, new Cesium.Matrix4())));
+      if (!m) seamMats.set(pi, (m = plateMatrix(b.rot, pi, time, b.step.time, new Cesium.Matrix4())));
       v.x = seam.positions[i * 3]; v.y = seam.positions[i * 3 + 1]; v.z = seam.positions[i * 3 + 2];
       Cesium.Matrix4.multiplyByPoint(m, v, v);
       out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z;
@@ -513,6 +547,7 @@
   let wantedLabel = null;
   async function setTime(t) {
     time = Math.min(T_OLD, Math.max(T_NEW, t));
+    if (Math.abs(toTime(Number(ui.slider.value)) - time) > 0.01) ui.slider.value = String(toPos(time));
     ui.label.innerHTML = describe(time);
     updateEvent(time);
     saveStateSoon();
@@ -633,7 +668,7 @@
         pts.forEach(([t], i) => {
           if (t % 10 !== 0) return;
           trackPoints.add({ position: pos[i], pixelSize: 6, color, outlineColor: Cesium.Color.BLACK, outlineWidth: 1 });
-          if (t === 100 || t === -50) addLabel(pos[i], t > 0 ? `${t} Ma` : `+${-t} Myr`, false);
+          if (t === 100 || t === T_OLD || t === -50) addLabel(pos[i], t >= 1000 ? "1 bn yrs" : t > 0 ? `${t} Ma` : `+${-t} Myr`, false);
         });
       }
     }
@@ -701,7 +736,7 @@
   function drawPolarityStrip() {
     const cv = $("polarity-strip"), ctx = cv.getContext("2d");
     const W = cv.width, H = cv.height;
-    const x = (t) => ((T_OLD - t) / SPAN) * W;
+    const x = (t) => (toPos(t) / SPAN) * W;
     // unknown: striped
     ctx.fillStyle = "#555"; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = "#777";
@@ -730,7 +765,11 @@
     else if (pol === 1) magStatus.innerHTML = `<b>Normal polarity</b>${chronAt(time) ? ` (chron ${chronAt(time)})` : ""}: a compass needle points north.${time > 83 && time < 120.6 ? " A 37-million-year calm spell with no flips." : ""}`;
     else if (pol === -1) magStatus.innerHTML = `<b>Reversed polarity</b>: the field has flipped, and a compass needle would point south.`;
     else if (time < 0) magStatus.innerHTML = `<b>Unknown</b>: flips come at random, every few hundred thousand years on average, so they can't be predicted.`;
-    else magStatus.innerHTML = `<b>Not recorded</b>: sea floor this old has sunk back into the mantle, so the exact flips aren't known. They were frequent.`;
+    else magStatus.innerHTML = `<b>Not recorded</b>: sea floor this old has sunk back into the mantle, so the exact flips aren't known.`;
+    if (on && magnetic) {
+      const [la] = poleAt(time);
+      if (la < 60) magStatus.innerHTML += ` The pole sits far from the top of the globe because the whole surface has since tipped over the mantle (true polar wander).`;
+    }
     const [plat, plon] = poleAt(time);
     const key = `${on}|${pol}|${plat.toFixed(1)}|${plon.toFixed(1)}|${exaggerationNow()}`;
     if (!force && key === magKey) return;
@@ -801,7 +840,7 @@
   // ---------- Slider and play ----------
   let pending = null;
   ui.slider.addEventListener("input", () => {
-    const t = T_OLD - Number(ui.slider.value);
+    const t = toTime(Number(ui.slider.value));
     ui.label.innerHTML = describe(t);
     if (pending === null) requestAnimationFrame(() => { const v = pending; pending = null; setTime(v); });
     pending = t;
@@ -817,9 +856,10 @@
     if (!playing) return;
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
-    const t = time - PLAY_SPEED * dt;
-    if (t <= T_NEW) { setTime(T_NEW); ui.slider.value = String(SPAN); return stopPlaying(); }
-    ui.slider.value = String(T_OLD - t);
+    const pos = toPos(time) + PLAY_SPEED * dt;
+    if (pos >= SPAN) { setTime(T_NEW); ui.slider.value = String(SPAN); return stopPlaying(); }
+    const t = toTime(pos);
+    ui.slider.value = String(pos);
     setTime(t);
     requestAnimationFrame(playFrame);
   }
@@ -992,9 +1032,9 @@
     }
     const pi = Number(id.split("|")[1]);
     // Back to the keyframe map, and back to today's position
-    const inv = Cesium.Matrix4.inverseTransformation(plateMatrix(pi, time, step.time, new Cesium.Matrix4()), new Cesium.Matrix4());
+    const inv = Cesium.Matrix4.inverseTransformation(plateMatrix(shown.rot, pi, time, step.time, new Cesium.Matrix4()), new Cesium.Matrix4());
     const keyC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(inv, pos, new Cesium.Cartesian3()));
-    const toToday = Cesium.Matrix4.inverseTransformation(plateMatrix(pi, time, 0, new Cesium.Matrix4()), new Cesium.Matrix4());
+    const toToday = Cesium.Matrix4.inverseTransformation(plateMatrix(shown.rot, pi, time, null, new Cesium.Matrix4()), new Cesium.Matrix4());
     const todayC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(toToday, pos, new Cesium.Cartesian3()));
     loadData(step).then((data) => {
       const klon = deg(keyC.longitude), klat = deg(keyC.latitude);
@@ -1132,7 +1172,7 @@
 
   // ---------- Start ----------
   const startTime = loadState();
-  ui.slider.value = String(T_OLD - startTime);
+  ui.slider.value = String(toPos(startTime));
   renderSelected();
   updateBackdrop();
   drawTracks();

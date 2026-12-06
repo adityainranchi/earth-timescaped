@@ -1,7 +1,7 @@
 # Earth Timescaped
 
 A static website: a 3D globe showing how the continents, plates and today's countries moved over the last
-250 million years, plus a 50-million-year projection into the future.
+billion years (1000 Ma), plus a 50-million-year projection into the future.
 
 ## Run it locally
 Any static web server works, for example:
