@@ -16,6 +16,7 @@ Coordinates are lon/lat (WGS84), split at the dateline.
 
 - `elev_<step>.bin`: elevation in metres (Int16, little-endian) on a 0.5° grid, rows 90N→90S, columns 180W→180E; size and layout in `manifest.json` → `terrain`. Era-specific mountains, valleys and sea floor from the PALEOMAP PaleoDEMs, re-aligned onto the Müller et al. 2022 plates (see `tools/build_terrain.py`). Future steps carry today's DEM forward with the plates.
 - `plates_<step>.bin`: plate index for each mesh vertex (Uint16, 1° grid), and `rotations.bin`: each plate's rotation (Float32 quaternion x,y,z,w) for every 1 Myr from +50 to 250 Ma. The viewer uses these to slide between keyframes smoothly.
+- `magnetic.json`: time-averaged magnetic pole position over the mantle for every 1 Myr (PALEOMAP palaeomagnetic frame mapped into the Müller mantle frame via Africa), plus normal-polarity intervals 0–157.5 Ma from Gee & Kent (2007). Built by `tools/build_poles.py`.
 - `tracks.json`: each country's centre at every step, for drawing its path.
 
 ## Rebuild

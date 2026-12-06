@@ -78,7 +78,7 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
 .relief span { color: var(--accent); font-weight: 600; }
 .relief input { width: 100%; accent-color: var(--accent); }
 
-#track-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+#track-labels, #pole-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
 .track-label { position: absolute; left: 0; top: 0; font-size: 12px; color: #fff; white-space: nowrap;
   text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
 .track-label.strong { font-size: 14px; font-weight: 600; }
@@ -87,6 +87,13 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
 #event-label { text-align: center; font-size: 12px; color: var(--accent); min-height: 16px; margin-bottom: 2px; }
 .slider-track { position: relative; }
 .events { position: absolute; left: 0; right: 0; top: -2px; height: 6px; pointer-events: none; }
+#polarity-strip { position: absolute; left: 0; right: 0; bottom: -3px; width: 100%; height: 5px; border-radius: 2px; pointer-events: none; opacity: 0.85; }
+.mag-status { font-size: 12px; color: var(--muted); margin: 2px 0 0 26px; line-height: 1.4; }
+.mag-status b { color: var(--text); font-weight: 600; }
+.pole-label { position: absolute; left: 0; top: 0; pointer-events: none; font: 700 12px/1 system-ui, sans-serif; padding: 4px 6px; border-radius: 10px; color: #fff; white-space: nowrap; box-shadow: 0 0 0 2px rgba(0,0,0,.5); }
+.pole-label.mn { background: #d94a3d; }
+.pole-label.ms { background: #3a7bd5; }
+.pole-label.mu { background: #666; }
 .events span { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); transform: translateX(-50%); opacity: 0.8; }
 
 /* Distance / speed under each selected country */

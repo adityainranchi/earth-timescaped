@@ -37,6 +37,8 @@
         <li><span style="background:#4ea3ff"></span>Subduction trench</li>
         <li><span style="background:#7be08a"></span>Transform fault</li>
       </ul>
+      <label class="check"><input type="checkbox" id="toggle-magnetic" checked> Magnetic field</label>
+      <div id="mag-status" class="mag-status"></div>
     </section>
 
     <section>
@@ -58,6 +60,7 @@
       <div id="event-label" aria-live="polite"></div>
       <div class="slider-track">
         <div class="events" id="event-marks"></div>
+        <canvas id="polarity-strip" width="600" height="6" title="Magnetic polarity: light = normal (compass points north), dark = reversed, striped = not known"></canvas>
         <input type="range" id="time-slider" min="0" max="15" step="1" value="10" aria-label="Time">
       </div>
       <div class="ticks" id="ticks"></div>
@@ -87,6 +90,12 @@
     <p>Mountains, valleys and sea floor for each era come from the PALEOMAP PaleoDEMs (Scotese &amp; Wright 2018),
       re-aligned onto the same plates. Heights are exaggerated so relief shows from space; use the slider to change it.
       The elevation grid is 1° (about 110 km), so it shows mountain ranges, not individual peaks.</p>
+    <p><strong>Magnetic field.</strong> Averaged over a few thousand years, Earth's magnetic poles sit on its spin axis.
+      The PALEOMAP model places the continents relative to that axis (from magnetised rocks), while this globe is drawn
+      relative to the deep mantle, so comparing the two shows where the magnetic poles sat over the mantle in each era.
+      The field also flips: in <em>reversed</em> times a compass needle would point south. The strip under the timeline
+      shows normal (light) and reversed (dark) times from the sea-floor record, which reaches back to about 157 million years ago.
+      Before that, and in the future, the exact sequence of flips is unknown. The field lines drawn are an idealised dipole.</p>
     <p><strong>Future steps are a projection</strong>: each plate keeps moving the way it moved over the last
       10 million years. Real plates collide, bend and change direction, so treat these as one plausible scenario.</p>
     <h3>Sources</h3>
@@ -94,6 +103,7 @@
       <li>Müller, R.D. et al. (2022), <em>A tectonic-rules-based mantle reference frame since 1 billion years ago</em>, Solid Earth. Data: <a href="https://doi.org/10.5281/zenodo.10297173" target="_blank" rel="noopener">EarthByte Group</a>.</li>
       <li>Merdith, A.S. et al. (2021), <em>Extending full-plate tectonic models into deep time</em>, Earth-Science Reviews.</li>
       <li>Scotese, C.R. &amp; Wright, N.M. (2018), <em>PALEOMAP Paleodigital Elevation Models (PaleoDEMs) for the Phanerozoic</em>, <a href="https://doi.org/10.5281/zenodo.5460860" target="_blank" rel="noopener">Zenodo</a>, CC BY 4.0.</li>
+      <li>Polarity timescale: Gee, J.S. &amp; Kent, D.V. (2007), <em>Source of oceanic magnetic anomalies and the geomagnetic polarity timescale</em>, Treatise on Geophysics.</li>
       <li>Country borders: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (India point of view edition, public domain).</li>
       <li>Globe: <a href="https://cesium.com/platform/cesiumjs/" target="_blank" rel="noopener">CesiumJS</a>. Reconstruction: <a href="https://www.gplates.org" target="_blank" rel="noopener">GPlates</a>.</li>
     </ul>

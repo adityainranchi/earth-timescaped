@@ -521,6 +521,7 @@
     // Keep moving whatever is on screen right away; it stays correct, just from a farther keyframe.
     if (shown && shown.prims) placeBundle(shown);
     updateTrackMarkers();
+    updateMagnetic(false);
     scene.requestRender();
     if (shown && shown.step === step && shown.key === settingsKey()) return;
     wantedLabel = step.label;
@@ -672,6 +673,130 @@
       markerLabels.push(addLabel(position, countryName[cid] || cid, true));
     }
   }
+
+
+  // ---------- Magnetic field: pole positions and polarity reversals ----------
+  const magToggle = $("toggle-magnetic"), magStatus = $("mag-status");
+  const magLines = scene.primitives.add(new Cesium.PolylineCollection());
+  const magPoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
+  const poleLayer = document.createElement("div");
+  poleLayer.id = "pole-labels";
+  document.body.appendChild(poleLayer);
+  const poleEls = [0, 1].map(() => { const el = document.createElement("div"); el.className = "pole-label"; poleLayer.appendChild(el); return el; });
+  let poleItems = [];
+  let magnetic = null;
+  fetch("data/magnetic.json").then((r) => r.json()).then((m) => { magnetic = m; drawPolarityStrip(); updateMagnetic(true); }).catch(() => {});
+
+  // +1 normal, -1 reversed, 0 not known
+  function polarityAt(t) {
+    if (!magnetic || t < 0 || t > magnetic.recordEnds) return 0;
+    for (const [a, b] of magnetic.normal) if (t >= a && t <= b) return 1;
+    return -1;
+  }
+  function chronAt(t) {
+    if (!magnetic) return "";
+    for (const [a, b, n] of magnetic.normal) if (t >= a && t <= b) return n.replace(/^C(?=M)/, "");
+    return "";
+  }
+  function drawPolarityStrip() {
+    const cv = $("polarity-strip"), ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const x = (t) => ((T_OLD - t) / SPAN) * W;
+    // unknown: striped
+    ctx.fillStyle = "#555"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#777";
+    for (let i = -H; i < W; i += 4) { ctx.beginPath(); ctx.moveTo(i, H); ctx.lineTo(i + H, 0); ctx.lineTo(i + H + 1.5, 0); ctx.lineTo(i + 1.5, H); ctx.fill(); }
+    ctx.fillStyle = "#1a1a1a"; ctx.fillRect(x(magnetic.recordEnds), 0, x(0) - x(magnetic.recordEnds), H);
+    ctx.fillStyle = "#f2f2f2";
+    for (const [a, b] of magnetic.normal) ctx.fillRect(x(b), 0, Math.max(0.6, x(a) - x(b)), H);
+  }
+  function poleAt(t) {
+    const P = magnetic.poles;
+    if (t <= 0) return [90, 0];
+    const i = Math.min(P.length - 2, Math.floor(t)), f = t - i;
+    const a = Cesium.Cartesian3.fromDegrees(P[i][2], P[i][1], 0), b = Cesium.Cartesian3.fromDegrees(P[i + 1][2], P[i + 1][1], 0);
+    const v = Cesium.Cartesian3.lerp(a, b, f, new Cesium.Cartesian3());
+    const c = Cesium.Cartographic.fromCartesian(v);
+    return [Cesium.Math.toDegrees(c.latitude), Cesium.Math.toDegrees(c.longitude)];
+  }
+  let magKey = "";
+  function updateMagnetic(force) {
+    if (!magnetic) return;
+    const on = magToggle.checked;
+    poleLayer.style.display = on ? "" : "none";
+    const pol = polarityAt(time);
+    // status text
+    if (!on) magStatus.textContent = "";
+    else if (pol === 1) magStatus.innerHTML = `<b>Normal polarity</b>${chronAt(time) ? ` (chron ${chronAt(time)})` : ""}: a compass needle points north.${time > 83 && time < 120.6 ? " A 37-million-year calm spell with no flips." : ""}`;
+    else if (pol === -1) magStatus.innerHTML = `<b>Reversed polarity</b>: the field has flipped, and a compass needle would point south.`;
+    else if (time < 0) magStatus.innerHTML = `<b>Unknown</b>: flips come at random, every few hundred thousand years on average, so they can't be predicted.`;
+    else magStatus.innerHTML = `<b>Not recorded</b>: sea floor this old has sunk back into the mantle, so the exact flips aren't known. They were frequent.`;
+    const [plat, plon] = poleAt(time);
+    const key = `${on}|${pol}|${plat.toFixed(1)}|${plon.toFixed(1)}|${exaggerationNow()}`;
+    if (!force && key === magKey) return;
+    magKey = key;
+    magLines.removeAll(); magPoints.removeAll(); poleItems = [];
+    if (!on) { scene.requestRender(); return; }
+    // dipole axis (unit vector, towards the geographic-north end)
+    const axis = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(plon, plat, 0), new Cesium.Cartesian3());
+    const ref = Math.abs(axis.z) < 0.9 ? Cesium.Cartesian3.UNIT_Z : Cesium.Cartesian3.UNIT_X;
+    const e1 = Cesium.Cartesian3.normalize(Cesium.Cartesian3.cross(ref, axis, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+    const e2 = Cesium.Cartesian3.cross(axis, e1, new Cesium.Cartesian3());
+    const R = 6371000 + 9000 * exaggerationNow() * 0.35 + 20000;
+    const col = pol === 1 ? Cesium.Color.fromCssColorString("#7fd3ff") : pol === -1 ? Cesium.Color.fromCssColorString("#ffb35c") : Cesium.Color.fromCssColorString("#bbbbbb");
+    const point = (L, phi, th) => {
+      const r = R * L * Math.sin(th) ** 2;
+      const s = r * Math.sin(th), z = r * Math.cos(th);
+      return new Cesium.Cartesian3(
+        s * Math.cos(phi) * e1.x + s * Math.sin(phi) * e2.x + z * axis.x,
+        s * Math.cos(phi) * e1.y + s * Math.sin(phi) * e2.y + z * axis.y,
+        s * Math.cos(phi) * e1.z + s * Math.sin(phi) * e2.z + z * axis.z);
+    };
+    for (const L of [1.4, 1.9, 2.5]) {
+      const th0 = Math.asin(Math.sqrt(1 / L)); // where the line meets the surface
+      for (let k = 0; k < 6; k++) {
+        const phi = (k / 6) * Math.PI * 2 + L;
+        const n = 48, pts = [];
+        for (let i = 0; i <= n; i++) pts.push(point(L, phi, th0 + ((Math.PI - 2 * th0) * i) / n));
+        // In normal times field lines leave near the geographic south and come back in near the north.
+        if (pol !== -1) pts.reverse();
+        if (pol === 0) {
+          magLines.add({ positions: pts, width: 1.5, material: Cesium.Material.fromType("Color", { color: col.withAlpha(0.35) }) });
+          continue;
+        }
+        // split into arrowed pieces so the direction of the field shows
+        const parts = 3, per = n / parts;
+        for (let p = 0; p < parts; p++) {
+          magLines.add({
+            positions: pts.slice(p * per, (p + 1) * per + 1),
+            width: 6,
+            material: Cesium.Material.fromType("PolylineArrow", { color: col.withAlpha(0.45) }),
+          });
+        }
+      }
+    }
+    // poles: the end a compass needle's north tip points to is "magnetic north"
+    const northEnd = Cesium.Cartesian3.multiplyByScalar(axis, R, new Cesium.Cartesian3());
+    const southEnd = Cesium.Cartesian3.multiplyByScalar(axis, -R, new Cesium.Cartesian3());
+    const mn = pol === -1 ? southEnd : northEnd, ms = pol === -1 ? northEnd : southEnd;
+    magPoints.add({ position: mn, pixelSize: 11, color: Cesium.Color.fromCssColorString(pol === 0 ? "#888888" : "#d94a3d"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 });
+    magPoints.add({ position: ms, pixelSize: 11, color: Cesium.Color.fromCssColorString(pol === 0 ? "#888888" : "#3a7bd5"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 });
+    poleEls[0].className = pol === 0 ? "pole-label mu" : "pole-label mn"; poleEls[0].textContent = pol === 0 ? "Magnetic pole" : "Magnetic N";
+    poleEls[1].className = pol === 0 ? "pole-label mu" : "pole-label ms"; poleEls[1].textContent = pol === 0 ? "Magnetic pole" : "Magnetic S";
+    poleItems = [{ position: mn, el: poleEls[0] }, { position: ms, el: poleEls[1] }];
+    scene.requestRender();
+  }
+  scene.postRender.addEventListener(() => {
+    if (!poleItems.length) return;
+    const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, viewer.camera.positionWC);
+    for (const { position, el } of poleItems) {
+      const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, position, scratch);
+      const visible = win && occluder.isPointVisible(position);
+      el.style.display = visible ? "block" : "none";
+      if (visible) el.style.transform = `translate(${win.x + 10}px, ${win.y - 12}px)`;
+    }
+  });
+  magToggle.addEventListener("change", () => { updateMagnetic(true); saveStateSoon(); });
 
   // ---------- Slider and play ----------
   let pending = null;
@@ -910,6 +1035,7 @@
     if (exaggeration !== 20) q.set("x", String(exaggeration));
     if (!ui.borders.checked) q.set("nb", "1");
     if (!ui.boundaries.checked) q.set("np", "1");
+    if (!$("toggle-magnetic").checked) q.set("nm", "1");
     const c = viewer.camera.positionCartographic;
     if (c) q.set("v", [Cesium.Math.toDegrees(c.longitude).toFixed(2), Cesium.Math.toDegrees(c.latitude).toFixed(2), Math.round(c.height / 1000), Math.round(Cesium.Math.toDegrees(viewer.camera.heading)), Math.round(Cesium.Math.toDegrees(viewer.camera.pitch))].join(","));
     history.replaceState(null, "", `${location.pathname}?${q}`);
@@ -933,6 +1059,7 @@
     const x = Number(q.get("x"));
     if (x >= 1 && x <= 40) { exaggeration = x; ui.relief.value = String(x); ui.reliefValue.textContent = `${x}×`; }
     if (q.get("nb")) ui.borders.checked = false;
+    if (q.get("nm")) $("toggle-magnetic").checked = false;
     if (q.get("np")) { ui.boundaries.checked = false; ui.legend.style.display = "none"; }
     const v = (q.get("v") || "").split(",").map(Number);
     if (v.length === 5 && v.every(Number.isFinite)) {
