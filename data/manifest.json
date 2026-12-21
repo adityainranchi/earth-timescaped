@@ -1572,8 +1572,168 @@
     "rotations": "rot_plus50Myr.bin"
    },
    "motion": {
-    "t0": -50,
+    "t0": -70,
     "t1": -40,
+    "plates": 416
+   }
+  },
+  {
+   "time": -70,
+   "label": "plus70Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus70Myr.geojson",
+    "elevation": "elev_plus70Myr.bin",
+    "plates": "plates_plus70Myr.bin",
+    "rotations": "rot_plus70Myr.bin"
+   },
+   "motion": {
+    "t0": -90,
+    "t1": -50,
+    "plates": 423
+   }
+  },
+  {
+   "time": -90,
+   "label": "plus90Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus90Myr.geojson",
+    "elevation": "elev_plus90Myr.bin",
+    "plates": "plates_plus90Myr.bin",
+    "rotations": "rot_plus90Myr.bin"
+   },
+   "motion": {
+    "t0": -110,
+    "t1": -70,
+    "plates": 426
+   }
+  },
+  {
+   "time": -110,
+   "label": "plus110Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus110Myr.geojson",
+    "elevation": "elev_plus110Myr.bin",
+    "plates": "plates_plus110Myr.bin",
+    "rotations": "rot_plus110Myr.bin"
+   },
+   "motion": {
+    "t0": -130,
+    "t1": -90,
+    "plates": 429
+   }
+  },
+  {
+   "time": -130,
+   "label": "plus130Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus130Myr.geojson",
+    "elevation": "elev_plus130Myr.bin",
+    "plates": "plates_plus130Myr.bin",
+    "rotations": "rot_plus130Myr.bin"
+   },
+   "motion": {
+    "t0": -150,
+    "t1": -110,
+    "plates": 429
+   }
+  },
+  {
+   "time": -150,
+   "label": "plus150Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus150Myr.geojson",
+    "elevation": "elev_plus150Myr.bin",
+    "plates": "plates_plus150Myr.bin",
+    "rotations": "rot_plus150Myr.bin"
+   },
+   "motion": {
+    "t0": -170,
+    "t1": -130,
+    "plates": 425
+   }
+  },
+  {
+   "time": -170,
+   "label": "plus170Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus170Myr.geojson",
+    "elevation": "elev_plus170Myr.bin",
+    "plates": "plates_plus170Myr.bin",
+    "rotations": "rot_plus170Myr.bin"
+   },
+   "motion": {
+    "t0": -190,
+    "t1": -150,
+    "plates": 426
+   }
+  },
+  {
+   "time": -190,
+   "label": "plus190Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus190Myr.geojson",
+    "elevation": "elev_plus190Myr.bin",
+    "plates": "plates_plus190Myr.bin",
+    "rotations": "rot_plus190Myr.bin"
+   },
+   "motion": {
+    "t0": -210,
+    "t1": -170,
+    "plates": 421
+   }
+  },
+  {
+   "time": -210,
+   "label": "plus210Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus210Myr.geojson",
+    "elevation": "elev_plus210Myr.bin",
+    "plates": "plates_plus210Myr.bin",
+    "rotations": "rot_plus210Myr.bin"
+   },
+   "motion": {
+    "t0": -230,
+    "t1": -190,
+    "plates": 412
+   }
+  },
+  {
+   "time": -230,
+   "label": "plus230Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus230Myr.geojson",
+    "elevation": "elev_plus230Myr.bin",
+    "plates": "plates_plus230Myr.bin",
+    "rotations": "rot_plus230Myr.bin"
+   },
+   "motion": {
+    "t0": -250,
+    "t1": -210,
+    "plates": 422
+   }
+  },
+  {
+   "time": -250,
+   "label": "plus250Myr",
+   "future": true,
+   "files": {
+    "countries": "countries_plus250Myr.geojson",
+    "elevation": "elev_plus250Myr.bin",
+    "plates": "plates_plus250Myr.bin",
+    "rotations": "rot_plus250Myr.bin"
+   },
+   "motion": {
+    "t0": -250,
+    "t1": -230,
     "plates": 416
    }
   }

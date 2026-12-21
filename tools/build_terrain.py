@@ -35,7 +35,7 @@ STAGE = 10.0
 MESH_STRIDE = 2  # mesh = 1 degree
 MAX_AGE = 1000
 DEM_MAX = 540  # PaleoDEMs stop here; older steps get simple land/sea shapes
-FUTURE_MAX = 50
+FUTURE_MAX = 250
 
 muller_dir, paleomap_dir, dem_path, data_dir = sys.argv[1:5]
 

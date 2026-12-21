@@ -145,3 +145,5 @@ body.near-scale #event-marks span { background: #8fd0ff; }
   .scale-row { flex-direction: column; }
   #scale-switch { position: static; margin-bottom: 4px; }
 }
+
+#time-label .proj.spec { color: #ff8a5c; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }

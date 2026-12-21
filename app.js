@@ -108,7 +108,7 @@
   const SPAN = 1000;
   const NEAR_STEP = 600 / 1e6, NEAR_N = 83; // Ma per step, steps each side
   const NEAR_MAX = NEAR_STEP * NEAR_N;
-  const KNOTS = [[T_OLD, 0], [540, 140], [250, 320], [100, 550], [0, 920], [T_NEW, SPAN]].filter(([t]) => t <= T_OLD && t >= T_NEW);
+  const KNOTS = [[T_OLD, 0], [540, 130], [250, 290], [100, 490], [0, 830], [-50, 880], [T_NEW, SPAN]].filter(([t]) => t <= T_OLD && t >= T_NEW);
   const tMax = () => (scale === "near" ? NEAR_MAX : T_OLD);
   const tMin = () => (scale === "near" ? -NEAR_MAX : T_NEW);
   const sliderMax = () => (scale === "near" ? 2 * NEAR_N : SPAN);
@@ -137,7 +137,7 @@
     ui.ticks.innerHTML = "";
     const list = scale === "near"
       ? [[0.04, "40,000 ya"], [0.02, "20,000 ya"], [0, "Now"], [-0.02, "+20,000"], [-0.04, "+40,000"]]
-      : [[1000, "1 bn yrs"], [540, "540 Ma"], [250, "250 Ma"], [100, "100 Ma"], [0, "Now"], [-50, "+50"]];
+      : [[1000, "1 bn yrs"], [540, "540 Ma"], [250, "250 Ma"], [100, "100 Ma"], [0, "Now"], [-100, "+100"], [-250, "+250"]];
     for (const [t, text] of list) {
       if (t > tMax() || t < tMin()) continue;
       const el = document.createElement("span");
@@ -166,6 +166,7 @@
     if (Math.abs(r) < 0.25) return "Today";
     if (r >= 1000) return "1 billion years ago";
     if (r > 0) return `${r >= 100 ? Math.round(r) : r} million years ago`;
+    if (r < -50) return `${Math.round(-r)} million years from now<span class="proj spec">speculation</span>`;
     return `${-r} million years from now<span class="proj">projection</span>`;
   }
 
@@ -200,6 +201,11 @@
     [2.8, "The Isthmus of Panama closes, joining North and South America"],
     [-30, "Projection: Australia keeps drifting north towards Southeast Asia"],
     [-50, "Projection: Africa keeps pushing into Europe, squeezing the Mediterranean"],
+    [-60, "Speculation from here on: plates simply keep today's motion, with no collisions or new subduction"],
+    [-100, "Speculation: the Atlantic keeps widening; in reality it may start to close as new trenches form"],
+    [-150, "Speculation: real continents would collide and stop; here they slide over one another"],
+    [-200, "Scientists expect a new supercontinent around now (Pangaea Proxima, Amasia or Novopangaea)"],
+    [-250, "Speculation: by now a new supercontinent has likely formed; this simple projection can't show it"],
   ];
   const eventLabel = $("event-label");
   // Events in years before today, for the ±50,000-year scale
@@ -745,7 +751,7 @@
         pts.forEach(([t], i) => {
           if (t % 10 !== 0) return;
           trackPoints.add({ position: pos[i], pixelSize: 6, color, outlineColor: Cesium.Color.BLACK, outlineWidth: 1 });
-          if (t === 100 || t === T_OLD || t === -50) addLabel(pos[i], t >= 1000 ? "1 bn yrs" : t > 0 ? `${t} Ma` : `+${-t} Myr`, false);
+          if (t === 100 || t === T_OLD || t === T_NEW) addLabel(pos[i], t >= 1000 ? "1 bn yrs" : t > 0 ? `${t} Ma` : `+${-t} Myr`, false);
         });
       }
     }
@@ -1058,6 +1064,7 @@
       skyStatus.innerHTML = `${pole} Earth's axis wobbles round once every 26,000 years (precession), and nearby stars drift: Alpha Centauri, Arcturus and Sirius visibly move over these spans.`;
     }
     else if (time > 0.5) skyStatus.innerHTML = `Shown as the stars look today. ${time >= 1000 ? "A billion" : fmt(time) + " million"} years ago they were in quite different places: the Sun and stars drift around the galaxy, so none of today's constellations existed.`;
+    else if (time < -0.5) skyStatus.innerHTML = `Shown as the stars look today. In ${fmt(-time)} million years they will have moved to quite different places as the Sun and stars drift around the galaxy.`;
     else skyStatus.innerHTML = "The sky as it is right now, turning with the Earth. Look past the globe from any side to see which stars are behind it.";
     scene.requestRender();
   }

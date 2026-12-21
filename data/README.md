@@ -4,7 +4,7 @@ Static GeoJSON slices for the globe viewer. No backend needed: the site loads th
 
 ## Time steps
 - Past: every 5 Myr from 100 Ma to today every 10 Myr from 540 Ma to 100 Ma and every 20 Myr from 1000 Ma to 540 Ma (`1000Ma` ... `0Ma`), reconstructed with pyGPlates. Before ~100 Ma the PaleoDEM sea floor is a flat placeholder depth (that is how the source data is). Before 540 Ma there are no PaleoDEMs: `build_terrain.py` draws continents as plain lowlands with shelves and an even ocean floor.
-- Future: `plus10Myr` ... `plus50Myr`. A **projection**: each plate keeps moving the way it moved over the last 10 Myr. Countries move as one block with their main plate. Collisions are not modelled, so in the far future some landmasses overlap (for example India slides under China's outline).
+- Future: `plus10Myr` ... `plus50Myr` every 10 Myr, then `plus70Myr` ... `plus250Myr` every 20 Myr (shown as speculation). A **projection**: each plate keeps moving the way it moved over the last 10 Myr. Countries move as one block with their main plate. Collisions are not modelled, so in the far future some landmasses overlap (for example India slides under China's outline).
 
 ## Files per step (see `manifest.json`)
 - `countries_<step>.geojson`: today's countries carried back/forward in time. Property `id` = ISO-style code (Natural Earth `ADM0_A3`). Countries that sit on more than one plate are split into pieces that move with their own plate.
