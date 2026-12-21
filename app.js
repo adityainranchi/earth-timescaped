@@ -1444,6 +1444,39 @@
     return alt < Math.max(ground.profile ? ground.profile[a] : -ground.obs.dip, -ground.obs.dip);
   }
 
+  // Height of the topmost drawn crust (plates or the stretching seam between them) straight
+  // below a point, or null if nothing was hit. Whatever is on top is what you'd stand on.
+  function surfaceUnder(carto) {
+    const top = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, 60000);
+    const down = Cesium.Cartesian3.negate(Cesium.Cartesian3.normalize(top, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+    let best = null;
+    try {
+      for (const hit of scene.drillPickFromRay(new Cesium.Ray(top, down), 4, [backdrop])) {
+        const id = hit && hit.object && hit.object.id;
+        if (!hit.position || typeof id !== "string" || !(id.startsWith("crust|") || id === "seam")) continue;
+        const h = Cesium.Cartographic.fromCartesian(hit.position).height;
+        if (best === null || h > best) best = h;
+      }
+    } catch (e) { /* nothing drawn yet */ }
+    return best;
+  }
+  // The seam between plates is rebuilt a frame later, so check again once it's drawn and
+  // lift the eye if the ground ended up above it (you'd otherwise see the ground's underside).
+  let liftTimer = null;
+  function liftObserverSoon() {
+    clearTimeout(liftTimer);
+    liftTimer = setTimeout(() => {
+      if (!ground || !ground.obs) return;
+      const c = viewer.camera.positionCartographic;
+      const h = surfaceUnder(c);
+      if (h !== null && h + 2 > c.height) {
+        const pos = Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, h + 3);
+        ground.obs.pos = pos;
+        viewer.camera.setView({ destination: pos, orientation: { heading: viewer.camera.heading, pitch: viewer.camera.pitch, roll: 0 } });
+        scene.requestRender();
+      }
+    }, 300);
+  }
   function placeObserver() {
     if (!ground || !shown || !shown.rot) return;
     if (!shown.data) return;
@@ -1458,15 +1491,8 @@
     const gridH = meshHeightAt(shown.data, k.lat, k.lon) * exaggeration;
     // the flat triangles sag below the curved Earth between nodes (up to ~250 m), so the camera
     // stands on the drawn surface while heights are quoted from the grid
-    let meshH = gridH;
-    const top = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, 30000);
-    const down = Cesium.Cartesian3.negate(Cesium.Cartesian3.normalize(top, new Cesium.Cartesian3()), new Cesium.Cartesian3());
-    try {
-      const hit = scene.pickFromRay(new Cesium.Ray(top, down), [backdrop]);
-      if (hit && hit.position && hit.object && typeof hit.object.id === "string" && (hit.object.id.startsWith("crust|") || hit.object.id === "seam")) {
-        meshH = Cesium.Cartographic.fromCartesian(hit.position).height;
-      }
-    } catch (e) { /* older Cesium or nothing drawn yet: keep the grid height */ }
+    const picked = surfaceUnder(carto);
+    const meshH = picked === null ? gridH : picked;
     const standH = Math.max(gridH, sea);
     const eye = Math.max(meshH, sea) + 3; // eye height above the drawn ground
     const pos = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, eye);
@@ -1486,6 +1512,7 @@
       orientation: { heading: ground.heading - azShift, pitch: ground.pitch, roll: 0 },
     });
     updateGroundSky();
+    liftObserverSoon();
   }
 
   function updateGroundSky() {
