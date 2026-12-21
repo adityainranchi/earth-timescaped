@@ -691,6 +691,64 @@
     }
   }
 
+  // ---------- Today's countries, drawn where they are today ----------
+  // Thin outlines fixed at today's latitude and longitude, so while the plates move
+  // underneath you can see what lies at that spot now. They are drawn on top of the
+  // terrain (no depth test); the material drops the far side of the Earth itself.
+  const outlineToggle = $("toggle-outlines");
+  let outlinePrim = null, outlineLoad = null;
+  function outlineMaterial() {
+    return new Cesium.Material({
+      translucent: true,
+      fabric: {
+        type: "TodayOutline",
+        uniforms: { color: new Cesium.Color(0.72, 0.9, 1.0, 0.8) },
+        source: `czm_material czm_getMaterial(czm_materialInput materialInput) {
+          czm_material m = czm_getDefaultMaterial(materialInput);
+          vec3 p = -materialInput.positionToEyeEC;
+          vec3 o = (czm_view * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          if (dot(p - o, p) > 0.0) discard; // behind the Earth
+          m.diffuse = color.rgb;
+          m.alpha = color.a;
+          return m;
+        }`,
+      },
+    });
+  }
+  async function loadOutlines() {
+    const data = await fetch("data/outlines_today.json").then((r) => r.json());
+    const instances = data.lines.map((line) => new Cesium.GeometryInstance({
+      geometry: new Cesium.PolylineGeometry({
+        positions: Cesium.Cartesian3.fromDegreesArray(line.flat()),
+        width: 1.3,
+        arcType: Cesium.ArcType.NONE,
+        vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
+      }),
+    }));
+    outlinePrim = scene.primitives.add(new Cesium.Primitive({
+      geometryInstances: instances,
+      appearance: new Cesium.PolylineMaterialAppearance({
+        material: outlineMaterial(),
+        translucent: true,
+        renderState: { depthTest: { enabled: false }, depthMask: false, blending: Cesium.BlendingState.ALPHA_BLEND },
+      }),
+      asynchronous: true,
+    }));
+    // Geometry is built in web workers; keep rendering until it is ready.
+    const poke = () => { scene.requestRender(); if (!outlinePrim.ready) setTimeout(poke, 100); };
+    poke();
+  }
+  function updateOutlines() {
+    const want = outlineToggle.checked && !ground;
+    if (want && !outlinePrim) {
+      if (!outlineLoad) outlineLoad = loadOutlines().then(updateOutlines, (e) => { console.error(e); outlineLoad = null; });
+      return;
+    }
+    if (outlinePrim) outlinePrim.show = want;
+    scene.requestRender();
+  }
+  outlineToggle.addEventListener("change", () => { updateOutlines(); saveStateSoon(); });
+
   // ---------- Tracks (country paths through time) ----------
   const trackLines = scene.primitives.add(new Cesium.PolylineCollection());
   const trackPoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
@@ -1425,7 +1483,7 @@
     if (scene.skyAtmosphere) scene.skyAtmosphere.show = false; // the sky colour comes from our Sun instead
     viewer.camera.frustum.fov = Cesium.Math.toRadians(75);
     magToggle.checked = false; magPoleToggle.checked = false; ui.tracks.checked = false;
-    updateMagnetic(true); drawTracks();
+    updateMagnetic(true); drawTracks(); updateOutlines();
     if (exaggeration !== 1) { exaggeration = 1; ui.relief.value = "1"; ui.reliefValue.textContent = "1×"; updateBackdrop(); }
     refresh();
     placeObserver();
@@ -1449,6 +1507,7 @@
     viewer.camera.setView(s.view);
     updateMagnetic(true);
     updateSky();
+    updateOutlines();
     refresh();
     saveStateSoon();
   }
@@ -1720,6 +1779,7 @@
     if (!$("toggle-magnetic").checked) q.set("nm", "1");
     if (!$("toggle-magpoles").checked) q.set("nmp", "1");
     if ($("toggle-truepoles").checked) q.set("tp", "1");
+    if (outlineToggle.checked) q.set("oc", "1");
     if (!$("toggle-sky").checked) q.set("ns", "1");
     const c = viewer.camera.positionCartographic;
     if (c) q.set("v", [Cesium.Math.toDegrees(c.longitude).toFixed(2), Cesium.Math.toDegrees(c.latitude).toFixed(2), Math.round(c.height / 1000), Math.round(Cesium.Math.toDegrees(viewer.camera.heading)), Math.round(Cesium.Math.toDegrees(viewer.camera.pitch))].join(","));
@@ -1747,6 +1807,7 @@
     if (q.get("nm")) $("toggle-magnetic").checked = false;
     if (q.get("nmp")) $("toggle-magpoles").checked = false;
     if (q.get("tp")) $("toggle-truepoles").checked = true;
+    if (q.get("oc")) outlineToggle.checked = true;
     if (q.get("ns")) $("toggle-sky").checked = false;
     if (q.get("np")) { ui.boundaries.checked = false; ui.legend.style.display = "none"; }
     const v = (q.get("v") || "").split(",").map(Number);
@@ -1851,6 +1912,7 @@
   // ---------- Start ----------
   let pendingGround = null;
   const startTime = loadState();
+  updateOutlines();
   ui.slider.value = String(toPos(startTime));
   renderSelected();
   updateBackdrop();
