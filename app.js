@@ -711,12 +711,12 @@
   // terrain (no depth test); the material drops the far side of the Earth itself.
   const outlineToggle = $("toggle-outlines");
   let outlinePrim = null, outlineLoad = null;
-  function outlineMaterial() {
+  const OUTLINE_COLOR = "#ff4fd8"; // magenta: unlike anything on the map itself
+  function outlineMaterial(alpha) {
     return new Cesium.Material({
       translucent: true,
       fabric: {
-        type: "TodayOutline",
-        uniforms: { color: new Cesium.Color(0.72, 0.9, 1.0, 0.8) },
+        uniforms: { color: Cesium.Color.fromCssColorString(OUTLINE_COLOR).withAlpha(alpha) },
         source: `czm_material czm_getMaterial(czm_materialInput materialInput) {
           czm_material m = czm_getDefaultMaterial(materialInput);
           vec3 p = -materialInput.positionToEyeEC;
@@ -729,31 +729,40 @@
       },
     });
   }
-  async function loadOutlines() {
-    const data = await fetch("data/outlines_today.json").then((r) => r.json());
-    const instances = data.lines.map((line) => new Cesium.GeometryInstance({
-      geometry: new Cesium.PolylineGeometry({
-        positions: Cesium.Cartesian3.fromDegreesArray(line.flat()),
-        width: 1.3,
-        arcType: Cesium.ArcType.NONE,
-        vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
-      }),
-    }));
-    outlinePrim = scene.primitives.add(new Cesium.Primitive({
-      geometryInstances: instances,
+  function outlinePrimitive(lines, width, alpha) {
+    return new Cesium.Primitive({
+      geometryInstances: lines.map((line) => new Cesium.GeometryInstance({
+        geometry: new Cesium.PolylineGeometry({
+          positions: Cesium.Cartesian3.fromDegreesArray(line.flat()),
+          width,
+          arcType: Cesium.ArcType.NONE,
+          vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
+        }),
+      })),
       appearance: new Cesium.PolylineMaterialAppearance({
-        material: outlineMaterial(),
+        material: outlineMaterial(alpha),
         translucent: true,
         renderState: { depthTest: { enabled: false }, depthMask: false, blending: Cesium.BlendingState.ALPHA_BLEND },
       }),
       asynchronous: true,
-    }));
+    });
+  }
+  async function loadOutlines() {
+    const data = await fetch("data/outlines_today.json").then((r) => r.json());
+    // One colour for the whole overlay: coastlines bold, land borders thinner and fainter
+    outlinePrim = scene.primitives.add(new Cesium.PrimitiveCollection());
+    outlinePrim.add(outlinePrimitive(data.borders, 1.0, 0.6));
+    outlinePrim.add(outlinePrimitive(data.coast, 1.8, 0.9));
     // Geometry is built in web workers; keep rendering until it is ready.
-    const poke = () => { scene.requestRender(); if (!outlinePrim.ready) setTimeout(poke, 100); };
+    const poke = () => {
+      scene.requestRender();
+      if (![0, 1].every((i) => outlinePrim.get(i).ready)) setTimeout(poke, 100);
+    };
     poke();
   }
   function updateOutlines() {
     const want = outlineToggle.checked && !ground;
+    document.getElementById("outline-legend").hidden = !outlineToggle.checked;
     if (want && !outlinePrim) {
       if (!outlineLoad) outlineLoad = loadOutlines().then(updateOutlines, (e) => { console.error(e); outlineLoad = null; });
       return;
