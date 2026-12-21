@@ -147,3 +147,5 @@ body.near-scale #event-marks span { background: #8fd0ff; }
 }
 
 #time-label .proj.spec { color: #ff8a5c; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
+.pole-label.tp { background: #f4f4f4; color: #111; }
+.pole-label.yr { background: rgba(0,0,0,.55); font-weight: 500; font-size: 10px; padding: 2px 4px; box-shadow: none; }

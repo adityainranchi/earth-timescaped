@@ -844,11 +844,33 @@
     return [Cesium.Math.toDegrees(c.latitude), Cesium.Math.toDegrees(c.longitude)];
   }
   let magKey = "";
+  const magPoleToggle = $("toggle-magpoles"), truePoleToggle = $("toggle-truepoles"), trueStatus = $("true-status");
+  const poleLines = scene.primitives.add(new Cesium.PolylineCollection());
+  const CURRENT_YEAR = new Date().getUTCFullYear();
+  // IGRF dip pole for a calendar year (1900-2030), interpolated
+  function dipPolesAt(year) {
+    const D = magnetic && magnetic.dipPoles;
+    if (!D) return null;
+    const y = Math.min(D[D.length - 1][0], Math.max(D[0][0], year));
+    const i = Math.min(D.length - 2, Math.floor(y - D[0][0])), f = y - D[0][0] - i;
+    const lerp = (k) => D[i][k] * (1 - f) + D[i + 1][k] * f;
+    const lon = (k) => { let a = D[i][k], b = D[i + 1][k]; if (b - a > 180) b -= 360; if (a - b > 180) b += 360; return a * (1 - f) + b * f; };
+    return { n: [lerp(1), lon(2)], s: [lerp(3), lon(4)] };
+  }
+  // "Now" = within half a 600-year step of today: real measured poles can be used
+  const isNow = () => Math.abs(time) < 0.0003;
+  // IGRF-14 2025 centred dipole: geomagnetic north pole (axis of the best-fitting bar magnet)
+  const GEOMAG_N = [80.85, -72.68];
+  function poleBadge(i) {
+    while (poleEls.length <= i) { const el = document.createElement("div"); el.className = "pole-label"; poleLayer.appendChild(el); poleEls.push(el); }
+    return poleEls[i];
+  }
   function updateMagnetic(force) {
     if (!magnetic) return;
-    const on = magToggle.checked;
-    poleLayer.style.display = on ? "" : "none";
+    const lines = magToggle.checked, mpoles = magPoleToggle.checked, tpoles = truePoleToggle.checked;
+    const on = lines || mpoles;
     const pol = polarityAt(time);
+    const now = isNow();
     // status text
     if (!on) magStatus.textContent = "";
     else if (pol === 1) magStatus.innerHTML = `<b>Normal polarity</b>${chronAt(time) ? ` (chron ${chronAt(time)})` : ""}: a compass needle points north.${time > 83 && time < 120.6 ? " A 37-million-year calm spell with no flips." : ""}`;
@@ -856,63 +878,115 @@
     else if (pol === -1) magStatus.innerHTML = `<b>Reversed polarity</b>: the field has flipped, and a compass needle would point south.`;
     else if (time < 0) magStatus.innerHTML = `<b>Unknown</b>: flips come at random, every few hundred thousand years on average, so they can't be predicted.`;
     else magStatus.innerHTML = `<b>Not recorded</b>: sea floor this old has sunk back into the mantle, so the exact flips aren't known.`;
-    if (on && magnetic) {
-      const [la] = poleAt(time);
-      if (la < 60) magStatus.innerHTML += ` The pole sits far from the top of the globe because the whole surface has since tipped over the mantle (true polar wander).`;
+    if (on && mpoles) {
+      if (now) {
+        const d = dipPolesAt(CURRENT_YEAR);
+        magStatus.innerHTML += ` In ${CURRENT_YEAR} the north magnetic pole is at ${d.n[0].toFixed(1)}°N, ${Math.abs(d.n[1]).toFixed(0)}°${d.n[1] >= 0 ? "E" : "W"}, drifting towards Siberia; the line shows its path since 1900.`;
+      } else {
+        magStatus.innerHTML += ` The magnetic poles wander 10–20° around the true poles over centuries; that wander isn't known this far ${time > 0 ? "back" : "ahead"}, so they're shown at their long-term average, on the spin axis.`;
+      }
     }
     const [plat, plon] = poleAt(time);
-    const key = `${on}|${pol}|${plat.toFixed(1)}|${plon.toFixed(1)}|${exaggerationNow()}`;
+    if (!tpoles) trueStatus.textContent = "";
+    else {
+      const off = 90 - plat;
+      trueStatus.innerHTML = off < 0.5
+        ? "<b>True north</b> is where Earth's spin axis comes out: today's North Pole."
+        : `<b>True north</b> (the spin axis) was ${off.toFixed(0)}° from where today's North Pole is on this globe. The globe is drawn relative to the deep mantle, and the whole surface has slowly tipped over it (true polar wander). The dotted line is the true pole's path.`;
+    }
+    const key = `${lines}|${mpoles}|${tpoles}|${pol}|${now}|${plat.toFixed(1)}|${plon.toFixed(1)}|${exaggerationNow()}|${scale}`;
     if (!force && key === magKey) return;
     magKey = key;
-    magLines.removeAll(); magPoints.removeAll(); poleItems = [];
-    if (!on) { scene.requestRender(); return; }
-    // dipole axis (unit vector, towards the geographic-north end)
-    const axis = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(plon, plat, 0), new Cesium.Cartesian3());
-    const ref = Math.abs(axis.z) < 0.9 ? Cesium.Cartesian3.UNIT_Z : Cesium.Cartesian3.UNIT_X;
-    const e1 = Cesium.Cartesian3.normalize(Cesium.Cartesian3.cross(ref, axis, new Cesium.Cartesian3()), new Cesium.Cartesian3());
-    const e2 = Cesium.Cartesian3.cross(axis, e1, new Cesium.Cartesian3());
+    magLines.removeAll(); magPoints.removeAll(); poleLines.removeAll(); poleItems = [];
+    poleEls.forEach((el) => (el.style.display = "none"));
+    poleLayer.style.display = mpoles || tpoles ? "" : "none";
     const R = 6371000 + 9000 * exaggerationNow() * 0.35 + 20000;
-    const col = pol === 1 ? Cesium.Color.fromCssColorString("#7fd3ff") : pol === -1 ? Cesium.Color.fromCssColorString("#ffb35c") : Cesium.Color.fromCssColorString("#bbbbbb");
-    const point = (L, phi, th) => {
-      const r = R * L * Math.sin(th) ** 2;
-      const s = r * Math.sin(th), z = r * Math.cos(th);
-      return new Cesium.Cartesian3(
-        s * Math.cos(phi) * e1.x + s * Math.sin(phi) * e2.x + z * axis.x,
-        s * Math.cos(phi) * e1.y + s * Math.sin(phi) * e2.y + z * axis.y,
-        s * Math.cos(phi) * e1.z + s * Math.sin(phi) * e2.z + z * axis.z);
+    const surf = (lat, lon, h = R - 6371000) => Cesium.Cartesian3.fromDegrees(lon, lat, h);
+    // spin axis (unit vector, towards the geographic-north end)
+    const spin = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(plon, plat, 0), new Cesium.Cartesian3());
+    // field-line axis: today the real tilted dipole, otherwise the long-term average (spin axis)
+    const axis = now ? Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(GEOMAG_N[1], GEOMAG_N[0], 0), new Cesium.Cartesian3()) : spin;
+    let badge = 0;
+    const addBadge = (position, cls, text) => {
+      const el = poleBadge(badge++);
+      el.className = `pole-label ${cls}`; el.textContent = text;
+      poleItems.push({ position, el });
     };
-    for (const L of [1.4, 1.9, 2.5]) {
-      const th0 = Math.asin(Math.sqrt(1 / L)); // where the line meets the surface
-      for (let k = 0; k < 6; k++) {
-        const phi = (k / 6) * Math.PI * 2 + L;
-        const n = 48, pts = [];
-        for (let i = 0; i <= n; i++) pts.push(point(L, phi, th0 + ((Math.PI - 2 * th0) * i) / n));
-        // In normal times field lines leave near the geographic south and come back in near the north.
-        if (pol !== -1) pts.reverse();
-        if (pol === 0) {
-          magLines.add({ positions: pts, width: 1.5, material: Cesium.Material.fromType("Color", { color: col.withAlpha(0.35) }) });
-          continue;
-        }
-        // split into arrowed pieces so the direction of the field shows
-        const parts = 3, per = n / parts;
-        for (let p = 0; p < parts; p++) {
-          magLines.add({
-            positions: pts.slice(p * per, (p + 1) * per + 1),
-            width: 6,
-            material: Cesium.Material.fromType("PolylineArrow", { color: col.withAlpha(0.45) }),
-          });
+    if (lines) {
+      const ref = Math.abs(axis.z) < 0.9 ? Cesium.Cartesian3.UNIT_Z : Cesium.Cartesian3.UNIT_X;
+      const e1 = Cesium.Cartesian3.normalize(Cesium.Cartesian3.cross(ref, axis, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+      const e2 = Cesium.Cartesian3.cross(axis, e1, new Cesium.Cartesian3());
+      const col = pol === 1 ? Cesium.Color.fromCssColorString("#7fd3ff") : pol === -1 ? Cesium.Color.fromCssColorString("#ffb35c") : Cesium.Color.fromCssColorString("#bbbbbb");
+      const point = (L, phi, th) => {
+        const r = R * L * Math.sin(th) ** 2;
+        const s = r * Math.sin(th), z = r * Math.cos(th);
+        return new Cesium.Cartesian3(
+          s * Math.cos(phi) * e1.x + s * Math.sin(phi) * e2.x + z * axis.x,
+          s * Math.cos(phi) * e1.y + s * Math.sin(phi) * e2.y + z * axis.y,
+          s * Math.cos(phi) * e1.z + s * Math.sin(phi) * e2.z + z * axis.z);
+      };
+      for (const L of [1.4, 1.9, 2.5]) {
+        const th0 = Math.asin(Math.sqrt(1 / L)); // where the line meets the surface
+        for (let k = 0; k < 6; k++) {
+          const phi = (k / 6) * Math.PI * 2 + L;
+          const n = 48, pts = [];
+          for (let i = 0; i <= n; i++) pts.push(point(L, phi, th0 + ((Math.PI - 2 * th0) * i) / n));
+          // In normal times field lines leave near the geographic south and come back in near the north.
+          if (pol !== -1) pts.reverse();
+          if (pol === 0) {
+            magLines.add({ positions: pts, width: 1.5, material: Cesium.Material.fromType("Color", { color: col.withAlpha(0.35) }) });
+            continue;
+          }
+          const parts = 3, per = n / parts; // arrowed pieces show the field's direction
+          for (let p = 0; p < parts; p++) {
+            magLines.add({ positions: pts.slice(p * per, (p + 1) * per + 1), width: 6, material: Cesium.Material.fromType("PolylineArrow", { color: col.withAlpha(0.45) }) });
+          }
         }
       }
     }
-    // poles: the end a compass needle's north tip points to is "magnetic north"
-    const northEnd = Cesium.Cartesian3.multiplyByScalar(axis, R, new Cesium.Cartesian3());
-    const southEnd = Cesium.Cartesian3.multiplyByScalar(axis, -R, new Cesium.Cartesian3());
-    const mn = pol === -1 ? southEnd : northEnd, ms = pol === -1 ? northEnd : southEnd;
-    magPoints.add({ position: mn, pixelSize: 11, color: Cesium.Color.fromCssColorString(pol === 0 ? "#888888" : "#d94a3d"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 });
-    magPoints.add({ position: ms, pixelSize: 11, color: Cesium.Color.fromCssColorString(pol === 0 ? "#888888" : "#3a7bd5"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 });
-    poleEls[0].className = pol === 0 ? "pole-label mu" : "pole-label mn"; poleEls[0].textContent = pol === 0 ? "Magnetic pole" : "Magnetic N";
-    poleEls[1].className = pol === 0 ? "pole-label mu" : "pole-label ms"; poleEls[1].textContent = pol === 0 ? "Magnetic pole" : "Magnetic S";
-    poleItems = [{ position: mn, el: poleEls[0] }, { position: ms, el: poleEls[1] }];
+    if (mpoles) {
+      // The end a compass needle's north tip points to is "magnetic north"
+      let mn, ms;
+      if (now) {
+        const d = dipPolesAt(CURRENT_YEAR);
+        mn = surf(d.n[0], d.n[1]); ms = surf(d.s[0], d.s[1]);
+        // path since 1900 for both poles, with a few year labels
+        const D = magnetic.dipPoles.filter((r) => r[0] <= CURRENT_YEAR);
+        for (const [k, color] of [[1, "#ff8a7a"], [3, "#8ab8ff"]]) {
+          poleLines.add({ positions: D.map((r) => surf(r[k], r[k + 1])), width: 2.5, material: Cesium.Material.fromType("PolylineDash", { color: Cesium.Color.fromCssColorString(color), dashLength: 10 }) });
+          for (const yr of [1900, 1950, 2000]) {
+            const r = D.find((x) => x[0] === yr);
+            magPoints.add({ position: surf(r[k], r[k + 1]), pixelSize: 5, color: Cesium.Color.fromCssColorString(color) });
+            addBadge(surf(r[k], r[k + 1]), "yr", String(yr));
+          }
+        }
+      } else {
+        const northEnd = Cesium.Cartesian3.multiplyByScalar(spin, R, new Cesium.Cartesian3());
+        const southEnd = Cesium.Cartesian3.multiplyByScalar(spin, -R, new Cesium.Cartesian3());
+        mn = pol === -1 ? southEnd : northEnd; ms = pol === -1 ? northEnd : southEnd;
+      }
+      magPoints.add({ position: mn, pixelSize: 11, color: Cesium.Color.fromCssColorString(pol === 0 ? "#888888" : "#d94a3d"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 });
+      magPoints.add({ position: ms, pixelSize: 11, color: Cesium.Color.fromCssColorString(pol === 0 ? "#888888" : "#3a7bd5"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 });
+      addBadge(mn, pol === 0 ? "mu" : "mn", pol === 0 ? "Magnetic pole?" : "Magnetic N");
+      addBadge(ms, pol === 0 ? "mu" : "ms", pol === 0 ? "Magnetic pole?" : "Magnetic S");
+    }
+    if (tpoles) {
+      // the spin axis itself, sticking out of both poles
+      for (const sgn of [1, -1]) {
+        const a = Cesium.Cartesian3.multiplyByScalar(spin, sgn * R, new Cesium.Cartesian3());
+        const b = Cesium.Cartesian3.multiplyByScalar(spin, sgn * R * 1.35, new Cesium.Cartesian3());
+        poleLines.add({ positions: [a, b], width: 3, material: Cesium.Material.fromType("Color", { color: Cesium.Color.WHITE.withAlpha(0.85) }) });
+        magPoints.add({ position: a, pixelSize: 9, color: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK, outlineWidth: 1.5 });
+        addBadge(b, "tp", sgn > 0 ? "True N" : "True S");
+      }
+      // where the true north pole has been over the ages (deep scale), dotted
+      if (scale === "deep" && Math.abs(time) > 0.5) {
+        const P = magnetic.poles.filter((p) => p[0] % 5 === 0 && p[0] <= T_OLD);
+        const toPt = (lat, lon, s) => { const v = Cesium.Cartesian3.fromDegrees(lon, lat, 0); Cesium.Cartesian3.normalize(v, v); return Cesium.Cartesian3.multiplyByScalar(v, s * (R + 30000), v); };
+        poleLines.add({ positions: P.map(([, la, lo]) => toPt(la, lo, 1)), width: 2, material: Cesium.Material.fromType("PolylineDash", { color: Cesium.Color.WHITE.withAlpha(0.6), dashLength: 8 }) });
+        poleLines.add({ positions: P.map(([, la, lo]) => toPt(la, lo, -1)), width: 2, material: Cesium.Material.fromType("PolylineDash", { color: Cesium.Color.WHITE.withAlpha(0.6), dashLength: 8 }) });
+      }
+    }
     scene.requestRender();
   }
   scene.postRender.addEventListener(() => {
@@ -925,7 +999,7 @@
       if (visible) el.style.transform = `translate(${win.x + 10}px, ${win.y - 12}px)`;
     }
   });
-  magToggle.addEventListener("change", () => { updateMagnetic(true); saveStateSoon(); });
+  for (const el of [magToggle, magPoleToggle, truePoleToggle]) el.addEventListener("change", () => { updateMagnetic(true); saveStateSoon(); });
 
 
   // ---------- Stars and constellations ----------
@@ -1343,6 +1417,8 @@
     if (!ui.borders.checked) q.set("nb", "1");
     if (!ui.boundaries.checked) q.set("np", "1");
     if (!$("toggle-magnetic").checked) q.set("nm", "1");
+    if (!$("toggle-magpoles").checked) q.set("nmp", "1");
+    if ($("toggle-truepoles").checked) q.set("tp", "1");
     if (!$("toggle-sky").checked) q.set("ns", "1");
     const c = viewer.camera.positionCartographic;
     if (c) q.set("v", [Cesium.Math.toDegrees(c.longitude).toFixed(2), Cesium.Math.toDegrees(c.latitude).toFixed(2), Math.round(c.height / 1000), Math.round(Cesium.Math.toDegrees(viewer.camera.heading)), Math.round(Cesium.Math.toDegrees(viewer.camera.pitch))].join(","));
@@ -1368,6 +1444,8 @@
     if (x >= 1 && x <= 40) { exaggeration = x; ui.relief.value = String(x); ui.reliefValue.textContent = `${x}×`; }
     if (q.get("nb")) ui.borders.checked = false;
     if (q.get("nm")) $("toggle-magnetic").checked = false;
+    if (q.get("nmp")) $("toggle-magpoles").checked = false;
+    if (q.get("tp")) $("toggle-truepoles").checked = true;
     if (q.get("ns")) $("toggle-sky").checked = false;
     if (q.get("np")) { ui.boundaries.checked = false; ui.legend.style.display = "none"; }
     const v = (q.get("v") || "").split(",").map(Number);
