@@ -104,7 +104,7 @@ dialog#about button { background: var(--accent); border: 0; border-radius: 6px; 
 #selected-countries .stats { flex-basis: 100%; padding-left: 34px; font-size: 11px; color: var(--muted); margin-top: -2px; }
 
 /* Info popup */
-#info { left: 16px; top: 100px; width: 300px; padding: 14px 16px; font-size: 13px; line-height: 1.45; }
+#info { left: 16px; top: 168px; width: 300px; padding: 14px 16px; font-size: 13px; line-height: 1.45; }
 #info h3 { margin: 0 0 6px; font-size: 16px; }
 #info p { margin: 4px 0; }
 #info .muted { color: var(--muted); font-size: 12px; }
@@ -194,4 +194,75 @@ body.ground-mode #title, body.ground-mode #corner-tools, body.ground-mode #pole-
 #menu .menu-tip { margin: 4px 10px 2px; font-size: 11px; color: var(--muted); }
 @media (max-width: 720px) {
   #corner-tools { right: auto; justify-content: flex-start; }
+}
+
+/* ---------- Where was my home? ---------- */
+#title { width: 330px; }
+#title .hook { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+.home-search { position: relative; display: flex; gap: 6px; }
+.home-search input { flex: 1; min-width: 0; background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 10px; font-size: 14px; }
+.home-search input:focus { outline: none; border-color: var(--accent); }
+.home-search button { background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; padding: 0 9px; font-size: 15px; }
+#home-results { position: absolute; left: 0; right: 0; top: 100%; margin: 4px 0 0; padding: 4px 0; list-style: none; background: #151b26; border: 1px solid var(--border); border-radius: 8px; max-height: 260px; overflow: auto; z-index: 30; display: none; }
+#home-results li { padding: 7px 10px; cursor: pointer; font-size: 13px; }
+#home-results li small { color: var(--muted); margin-left: 6px; }
+#home-results li[aria-selected="true"], #home-results li:hover { background: rgba(255,255,255,0.08); }
+.home-label { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; background: var(--accent); color: #1b1300; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.home-label[hidden] { display: none; }
+.tour-pin { background: #fff; color: #111; }
+
+/* Cards (Earth on this day, home journey, tours) */
+.card { left: 16px; top: 168px; width: 330px; padding: 14px 16px; font-size: 13px; line-height: 1.45; z-index: 6; }
+.card[hidden] { display: none; }
+.card-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-bottom: 6px; font-weight: 700; }
+.card-close { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; }
+.card h3 { margin: 0 0 6px; font-size: 16px; }
+.card p { margin: 4px 0; }
+.card .muted { color: var(--muted); font-size: 12px; }
+.card button.action { margin-top: 10px; background: var(--accent); color: #1b1300; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.card button.action.ghost { background: rgba(255,255,255,0.08); color: var(--text); font-weight: 500; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-actions button.action { margin-top: 10px; }
+.tour-nav { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.tour-nav button { background: rgba(255,255,255,0.08); border: 0; color: var(--text); border-radius: 6px; width: 34px; height: 30px; cursor: pointer; }
+#tour-dots { flex: 1; display: flex; gap: 5px; justify-content: center; }
+#tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.25); }
+#tour-dots i.on { background: var(--accent); }
+#tour-list { position: absolute; z-index: 20; width: 300px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+#tour-list[hidden] { display: none; }
+#tour-list button { text-align: left; background: none; border: 0; color: var(--text); padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+#tour-list button small { display: block; color: var(--muted); font-size: 12px; }
+#tour-list button:hover { background: rgba(255,255,255,0.08); }
+#corner-tools .pill { padding: 8px 12px; border-radius: 19px; height: 38px; }
+
+/* Clip dialog */
+dialog#clip { max-width: 360px; width: calc(100% - 32px); background: #151b26; color: var(--text); border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+dialog#clip h2 { margin: 0 0 6px; font-size: 18px; }
+dialog#clip label { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; gap: 10px; }
+dialog#clip label.check { justify-content: flex-start; }
+dialog#clip select { background: #0e131c; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+dialog#clip progress { width: 70%; }
+dialog#clip .muted { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+.clip-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.clip-buttons button { background: var(--accent); border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+.clip-buttons button.ghost { background: rgba(255,255,255,0.08); color: var(--text); font-weight: 500; }
+body.recording #corner-tools, body.recording .card, body.recording #info { visibility: hidden; }
+
+@media (max-width: 720px) {
+  #title { width: calc(100% - 190px); min-width: 170px; }
+  #title .hook { display: none; }
+  .home-search { margin-top: 6px; }
+  .home-search input { padding: 6px 8px; font-size: 16px; } /* 16px stops iOS zooming in */
+  #home-results { width: calc(100vw - 16px); right: auto; }
+  .card { left: 8px; right: 8px; top: auto; bottom: 204px; width: auto; max-height: 40vh; overflow: auto; }
+  #info { z-index: 7; }
+  #tour-list { left: 8px !important; right: 8px; width: auto; }
+}
+#home-card, #tour { top: auto; bottom: 168px; }
+@media (max-width: 720px) { #home-card, #tour { bottom: 204px; } }
+
+/* Phones: stack the corner tools and cards just above the timeline, whatever its height */
+@media (max-width: 720px) {
+  #corner-tools { bottom: calc(var(--tl-h, 150px) + 14px); }
+  .card, #home-card, #tour, #info { bottom: calc(var(--tl-h, 150px) + 62px); }
 }

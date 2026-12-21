@@ -7,16 +7,86 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="cesium/Widgets/widgets.css">
   <link rel="stylesheet" href="style.css">
+  <meta name="description" content="A 3D globe of Earth's moving continents: slide through a billion years, find where your home was, stand on the ground and see the sky. Built on real plate-tectonic reconstructions.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Earth Timescaped: where was your home a billion years ago?">
+  <meta property="og:description" content="Slide through a billion years of moving continents on a 3D globe. Find your city, take a guided tour, make a clip.">
+  <meta property="og:image" content="https://adityainranchi.github.io/earth-timescaped/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:url" content="https://adityainranchi.github.io/earth-timescaped/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Earth Timescaped: where was your home a billion years ago?">
+  <meta name="twitter:description" content="Slide through a billion years of moving continents on a 3D globe.">
+  <meta name="twitter:image" content="https://adityainranchi.github.io/earth-timescaped/og.png">
+  <meta name="theme-color" content="#0b0f16">
+  <link rel="preload" href="data/manifest.json" as="fetch" crossorigin="anonymous">
+  <link rel="preload" href="data/countries_index.json" as="fetch" crossorigin="anonymous">
   <script>window.CESIUM_BASE_URL = "cesium/";</script>
-  <script src="cesium/Cesium.js"></script>
+  <script src="cesium/Cesium.js" defer></script>
 </head>
 <body>
   <div id="globe"></div>
 
   <header class="panel" id="title">
     <h1>Earth Timescaped</h1>
-    <p>Drag the timeline to watch the plates move.</p>
+    <p class="hook">Slide through a billion years of Earth. See where your home was.</p>
+    <div class="home-search">
+      <input id="home-search" type="search" placeholder="Where was my home? Type a city…" autocomplete="off" aria-label="Find a city">
+      <button id="home-locate" title="Use my location (stays on this device)" aria-label="Use my location">📍</button>
+      <ul id="home-results" role="listbox"></ul>
+    </div>
   </header>
+
+  <div class="panel card" id="today-card" hidden>
+    <button class="card-close" id="today-close" aria-label="Close">✕</button>
+    <div class="card-kicker">🌍 Earth on this day</div>
+    <div id="today-text"></div>
+    <button class="action" id="today-go">Take me there</button>
+  </div>
+
+  <div class="panel card" id="home-card" hidden>
+    <button class="card-close" id="home-close" aria-label="Close">✕</button>
+    <div id="home-text"></div>
+    <div class="card-actions">
+      <button class="action" id="home-play">▶ Play the journey</button>
+      <button class="action ghost" id="home-stand">Stand here</button>
+      <button class="action ghost" id="home-clip">🎬 Clip</button>
+    </div>
+  </div>
+
+  <div class="panel card" id="tour" hidden>
+    <button class="card-close" id="tour-exit" aria-label="End tour">✕</button>
+    <div class="card-kicker" id="tour-title"></div>
+    <div id="tour-text"></div>
+    <div class="tour-nav">
+      <button id="tour-back" aria-label="Previous stop">◀</button>
+      <span id="tour-dots"></span>
+      <button id="tour-pause" aria-label="Pause tour">❚❚</button>
+      <button id="tour-next" aria-label="Next stop">▶</button>
+    </div>
+  </div>
+
+  <div class="panel" id="tour-list" role="menu" hidden>
+    <div class="card-kicker">🧭 Guided tours</div>
+  </div>
+
+  <div id="home-label" class="home-label" hidden></div>
+
+  <dialog id="clip">
+    <h2>🎬 Make a clip</h2>
+    <p class="muted" id="clip-what"></p>
+    <label>From <select id="clip-from"></select></label>
+    <label>To <select id="clip-to"></select></label>
+    <label>Length <select id="clip-len"><option value="6">6 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option></select></label>
+    <label>Format <select id="clip-format"><option value="mp4">Video (MP4)</option><option value="gif">GIF</option></select></label>
+    <label class="check"><input type="checkbox" id="clip-follow" checked> Follow <span id="clip-follow-name"></span></label>
+    <div id="clip-progress" hidden><progress id="clip-bar" max="1" value="0"></progress> <span id="clip-status"></span></div>
+    <div class="clip-buttons">
+      <button id="clip-cancel" class="ghost">Close</button>
+      <button id="clip-go">Make clip</button>
+    </div>
+  </dialog>
 
   <button id="panel-toggle" class="panel" aria-controls="controls" aria-expanded="false">☰ Layers &amp; countries</button>
   <aside class="panel" id="controls">
@@ -110,11 +180,14 @@
       <span>Spin</span>
       <button id="spin-right" aria-pressed="false" title="Spin the globe to the right">▶</button>
     </div>
+    <button id="tours-btn" class="panel pill" aria-haspopup="menu" aria-controls="tour-list">🧭 Tours</button>
     <button id="menu-btn" class="panel round" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Share, save image, about">⋯</button>
   </div>
   <div id="menu" class="panel" role="menu" hidden>
     <button role="menuitem" id="share-btn"><span class="ico">🔗</span>Share link</button>
     <button role="menuitem" id="save-btn"><span class="ico">🖼</span>Save image</button>
+    <button role="menuitem" id="clip-btn"><span class="ico">🎬</span>Make a clip (video or GIF)</button>
+    <button role="menuitem" id="menu-tours"><span class="ico">🧭</span>Guided tours</button>
     <button role="menuitem" id="about-btn"><span class="ico">ⓘ</span>About &amp; sources</button>
     <p class="menu-tip" id="menu-tip">Tip: right-click the globe for this menu</p>
   </div>
@@ -174,6 +247,8 @@
       <li>Scotese, C.R. &amp; Wright, N.M. (2018), <em>PALEOMAP Paleodigital Elevation Models (PaleoDEMs) for the Phanerozoic</em>, <a href="https://doi.org/10.5281/zenodo.5460860" target="_blank" rel="noopener">Zenodo</a>, CC BY 4.0.</li>
       <li>Polarity timescale: Gee, J.S. &amp; Kent, D.V. (2007), <em>Source of oceanic magnetic anomalies and the geomagnetic polarity timescale</em>, Treatise on Geophysics.</li>
       <li>Country borders: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (India point of view edition, public domain).</li>
+      <li>Cities for "Where was my home?": Natural Earth populated places (public domain), 3,840 cities of 150,000 people or more plus capitals. Each moves with the plate it sits on today (Müller et al. 2022).</li>
+      <li>Clips: <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> by Matt DesLauriers and <a href="https://github.com/Vanilagy/mp4-muxer" target="_blank" rel="noopener">mp4-muxer</a> by Vanilagy (both MIT).</li>
       <li>Magnetic poles since 1900: IGRF-14, International Association of Geomagnetism and Aeronomy (<a href="https://doi.org/10.5281/zenodo.14012302" target="_blank" rel="noopener">doi</a>), computed with ppigrf.</li>
       <li>Sea level: Spratt, R.M. &amp; Lisiecki, L.E. (2016), <em>A Late Pleistocene sea level stack</em>, Climate of the Past (NOAA Paleoclimatology).</li>
       <li>Star motions: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a> v4.1 (CC BY-SA 4.0).</li>
@@ -183,7 +258,7 @@
     <form method="dialog"><button>Close</button></form>
   </dialog>
 
-  <script src="paint.js"></script>
-  <script src="app.js"></script>
+  <script src="paint.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

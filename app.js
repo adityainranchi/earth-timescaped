@@ -79,6 +79,7 @@
 
   // ---------- UI ----------
   const $ = (id) => document.getElementById(id);
+  const startedWithLink = location.search.length > 1; // a shared link (the URL is rewritten later)
   const ui = {
     slider: $("time-slider"), label: $("time-label"), ticks: $("ticks"), play: $("play"), loading: $("loading"),
     search: $("country-search"), results: $("country-results"), selectedList: $("selected-countries"),
@@ -657,6 +658,7 @@
     updateTrackMarkers();
     updateMagnetic(false);
     updateSkyForTime();
+    if (home) updateHome();
     if (ground) placeObserver();
     scene.requestRender();
     if (shown && shown.step === step && shown.key === settingsKey()) return;
@@ -1809,6 +1811,7 @@
     const id = picked && typeof picked.id === "string" ? picked.id : "";
     if (!id.startsWith("crust|") && id !== "seam" && id !== "newfloor") { info.hidden = true; return; }
     info.dataset.t = String(time);
+    $("today-card").hidden = true;
     if (id === "newfloor") {
       infoBody.innerHTML = `<h3>New sea floor</h3><p class="muted">${whenText(time)[0].toUpperCase() + whenText(time).slice(1)}</p><p>Two plates are pulling apart here, and hot rock from the mantle rises into the gap to make new ocean floor.</p>`;
       info.hidden = false;
@@ -1889,6 +1892,7 @@
     if (!$("toggle-magpoles").checked) q.set("nmp", "1");
     if ($("toggle-truepoles").checked) q.set("tp", "1");
     if (outlineToggle.checked) q.set("oc", "1");
+    if (home) { const c = cityData.cities[home.index]; q.set("h", `${c[3]},${c[4]}`); }
     if (!$("toggle-sky").checked) q.set("ns", "1");
     const c = viewer.camera.positionCartographic;
     if (c) q.set("v", [Cesium.Math.toDegrees(c.longitude).toFixed(2), Cesium.Math.toDegrees(c.latitude).toFixed(2), Math.round(c.height / 1000), Math.round(Cesium.Math.toDegrees(viewer.camera.heading)), Math.round(Cesium.Math.toDegrees(viewer.camera.pitch))].join(","));
@@ -1917,6 +1921,8 @@
     if (q.get("nmp")) $("toggle-magpoles").checked = false;
     if (q.get("tp")) $("toggle-truepoles").checked = true;
     if (q.get("oc")) outlineToggle.checked = true;
+    const h = (q.get("h") || "").split(",").map(Number);
+    if (h.length === 2 && h.every(Number.isFinite)) pendingHome = h;
     if (q.get("ns")) $("toggle-sky").checked = false;
     if (q.get("np")) { ui.boundaries.checked = false; ui.legend.style.display = "none"; }
     const v = (q.get("v") || "").split(",").map(Number);
@@ -2101,6 +2107,580 @@
   // ---------- About ----------
   $("about-btn").addEventListener("click", () => $("about").showModal());
 
+  // Phones: keep the buttons and cards just above the timeline as its height changes
+  const timelineEl = $("timeline");
+  new ResizeObserver(() => document.body.style.setProperty("--tl-h", `${timelineEl.offsetHeight + 8}px`)).observe(timelineEl);
+  if (window.innerWidth <= 720) $("home-search").placeholder = "Find your city…";
+
+  // ---------- Where was my home? ----------
+  // A city (or the user's own location) carried through time on its plate. cities.json has
+  // each city's plate and that plate's rotation at every keyframe (present day -> then).
+  let cityData = null, cityLoad = null, home = null, pendingHome = null;
+  const fold = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function loadCities() {
+    if (!cityLoad) {
+      cityLoad = fetch("data/cities.json").then((r) => r.json()).then((d) => {
+        d.key = d.cities.map((c) => fold(c[0]));
+        d.unit = d.cities.map((c) => Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(c[4], c[3], 0), new Cesium.Cartesian3()));
+        cityData = d;
+        return d;
+      });
+      cityLoad.catch(() => (cityLoad = null));
+    }
+    return cityLoad;
+  }
+  const hq0 = new Cesium.Quaternion(), hq1 = new Cesium.Quaternion(), hq = new Cesium.Quaternion(), hm = new Cesium.Matrix3();
+  // Unit vector of a present-day point on `plate` at time t (as drawn on the globe)
+  function movedUnit(plate, unit, t, result = new Cesium.Cartesian3()) {
+    const T = cityData.times, R = cityData.rot[plate]; // times: oldest first
+    let i = 0;
+    while (i < T.length - 2 && T[i + 1] >= t) i++;
+    const u = T[i] === T[i + 1] ? 0 : Math.min(1, Math.max(0, (T[i] - t) / (T[i] - T[i + 1])));
+    Cesium.Quaternion.unpack(R[i], 0, hq0);
+    Cesium.Quaternion.unpack(R[i + 1], 0, hq1);
+    if (Cesium.Quaternion.dot(hq0, hq1) < 0) Cesium.Quaternion.negate(hq1, hq1);
+    Cesium.Quaternion.slerp(hq0, hq1, u, hq);
+    Cesium.Matrix3.fromQuaternion(hq, hm);
+    return Cesium.Matrix3.multiplyByVector(hm, unit, result);
+  }
+  const unitToDeg = (v) => { const c = Cesium.Cartographic.fromCartesian(Cesium.Cartesian3.multiplyByScalar(v, 6378137, new Cesium.Cartesian3())); return [Cesium.Math.toDegrees(c.latitude), Cesium.Math.toDegrees(c.longitude)]; };
+  // Nearest city today to a unit vector (great-circle), skipping one index
+  function nearestCity(v, skip = -1) {
+    let best = -1, bd = -2;
+    for (let i = 0; i < cityData.unit.length; i++) {
+      if (i === skip) continue;
+      const d = Cesium.Cartesian3.dot(v, cityData.unit[i]);
+      if (d > bd) { bd = d; best = i; }
+    }
+    return { index: best, km: Math.acos(Math.min(1, bd)) * 6371 };
+  }
+  // A present-day lat/lon carried on the plate of its nearest city
+  function placeOf(lat, lon) {
+    const unit = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(lon, lat, 0), new Cesium.Cartesian3());
+    const n = nearestCity(unit);
+    return { unit, plate: cityData.cities[n.index][6] };
+  }
+  function paleoLatitude(v, t) {
+    const [plat, plon] = poleAt(Math.max(0, t));
+    const pole = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(plon, plat, 0), new Cesium.Cartesian3());
+    return 90 - Cesium.Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, Cesium.Cartesian3.dot(v, pole)))));
+  }
+  function band(lat) {
+    const a = Math.abs(lat), side = lat >= 0 ? "north" : "south";
+    if (a < 5) return "right on the equator";
+    if (a < 23.5) return "in the tropics";
+    if (a < 35) return "in the subtropics";
+    if (a < 55) return "in the mid-latitudes";
+    if (a < 66.5) return `in the cold far ${side}`;
+    return `inside the ${side === "north" ? "Arctic" : "Antarctic"} Circle`;
+  }
+  const degText = (lat) => `${Math.abs(lat).toFixed(0)}°${lat >= 0 ? "N" : "S"}`;
+  function homeSentence(t) {
+    const c = cityData.cities[home.index];
+    const v = movedUnit(home.plate, home.unit, t);
+    const plat = paleoLatitude(v, t);
+    const today = Math.abs(t) < 1e-4;
+    const verb = t < 0 ? "will be" : "was";
+    const near = nearestCity(v, home.index);
+    const n = cityData.cities[near.index];
+    const nearText = near.km < 400 ? `close to where ${n[0]} (${n[2]}) is today`
+      : `about ${fmt(Math.round(near.km / 100) * 100)} km from where ${n[0]} (${n[2]}) is today`;
+    const moved = Math.acos(Math.max(-1, Math.min(1, Cesium.Cartesian3.dot(v, home.unit)))) * 6371;
+    const when = whenText(t);
+    if (today) return `<h3>${c[0]}</h3><p class="muted">${[c[1], c[2]].filter(Boolean).join(", ")}</p><p>Today ${c[0]} is at ${degText(c[3])}, ${band(c[3])}. Press play to see where it has been, or drag the timeline.</p>`;
+    const head = `${when[0].toUpperCase() + when.slice(1)}, ${c[0]} ${verb} at about <b>${degText(plat)}</b>, ${band(plat)}, ${nearText}.`;
+    const tail = t > 0 ? ` Since then it has travelled about <b>${fmt(Math.round(moved / 100) * 100)} km</b>.` : ` That's about ${fmt(Math.round(moved / 100) * 100)} km from where it is now.`;
+    return `<h3>${c[0]}</h3><p class="muted">${[c[1], c[2]].filter(Boolean).join(", ")}</p><p>${head}${tail}</p>`;
+  }
+  const homePoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
+  const homeLines = scene.primitives.add(new Cesium.PolylineCollection());
+  const homeLabel = $("home-label"), homeCard = $("home-card"), homeText = $("home-text");
+  let homePoint = null, homeKey = "";
+  function homePosition(t) {
+    const v = movedUnit(home.plate, home.unit, t);
+    return Cesium.Cartesian3.multiplyByScalar(v, 6378137 + trackLift(), new Cesium.Cartesian3());
+  }
+  function drawHomePath() {
+    homeLines.removeAll();
+    if (!home || scale === "near") return;
+    const pts = [];
+    for (let k = 0; k <= 300; k++) { const t = tMax() + (tMin() - tMax()) * (k / 300); pts.push(homePosition(t)); }
+    homeLines.add({ positions: pts, width: 2.5, material: Cesium.Material.fromType("PolylineDash", { color: Cesium.Color.fromCssColorString("#f2b84b").withAlpha(0.85), dashLength: 12 }) });
+  }
+  function updateHome() {
+    if (!home || !cityData) return;
+    const pos = homePosition(time);
+    if (!homePoint) homePoint = homePoints.add({ position: pos, pixelSize: 12, color: Cesium.Color.fromCssColorString("#f2b84b"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2.5 });
+    homePoint.position = pos;
+    const key = `${scale}|${exaggeration}`;
+    if (key !== homeKey) { homeKey = key; drawHomePath(); }
+    if (!homeCard.hidden) homeText.innerHTML = homeSentence(time);
+    scene.requestRender();
+  }
+  scene.postRender.addEventListener(() => {
+    if (!home || !homePoint || ground) { homeLabel.hidden = true; return; }
+    const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, viewer.camera.positionWC);
+    const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, homePoint.position, new Cesium.Cartesian2());
+    const visible = win && occluder.isPointVisible(homePoint.position);
+    homeLabel.hidden = !visible;
+    if (visible) homeLabel.style.transform = `translate(${win.x + 10}px, ${win.y - 26}px)`;
+  });
+  function hideCards(except) {
+    for (const el of [$("today-card"), homeCard, $("tour")]) if (el !== except) el.hidden = true;
+  }
+  function setHome(index, { fly = true } = {}) {
+    const c = cityData.cities[index];
+    home = { index, plate: c[6], unit: cityData.unit[index] };
+    homeLabel.textContent = c[0];
+    homeKey = "";
+    if (homePoint) { homePoints.remove(homePoint); homePoint = null; }
+    hideCards(homeCard);
+    homeCard.hidden = false;
+    info.hidden = true;
+    updateHome();
+    if (fly) {
+      const [lat, lon] = unitToDeg(movedUnit(home.plate, home.unit, time));
+      const h = Math.max(9000000, viewer.camera.positionCartographic.height);
+      viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, Math.min(h, 16000000)), duration: 1.5 });
+    }
+    saveStateSoon();
+  }
+  function clearHome() {
+    home = null; stopJourney();
+    homeLines.removeAll(); homePoints.removeAll(); homePoint = null; homeLabel.hidden = true;
+    homeCard.hidden = true;
+    saveStateSoon();
+    scene.requestRender();
+  }
+  $("home-close").addEventListener("click", clearHome);
+  $("home-stand").addEventListener("click", () => { const c = cityData.cities[home.index]; enterGround(c[3], c[4]); });
+
+  // Search box
+  const homeSearch = $("home-search"), homeResults = $("home-results");
+  let homeMatches = [], homeActive = -1;
+  function renderHomeResults() {
+    homeResults.innerHTML = "";
+    homeMatches.forEach((i, k) => {
+      const c = cityData.cities[i];
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(k === homeActive));
+      li.innerHTML = `${c[0]}<small>${[c[1], c[2]].filter(Boolean).join(", ")}</small>`;
+      li.addEventListener("mousedown", (e) => { e.preventDefault(); chooseHome(i); });
+      homeResults.appendChild(li);
+    });
+    homeResults.style.display = homeMatches.length ? "block" : "none";
+  }
+  function chooseHome(i) {
+    homeSearch.value = ""; homeMatches = []; renderHomeResults(); homeSearch.blur();
+    setHome(i);
+  }
+  homeSearch.addEventListener("focus", () => loadCities());
+  homeSearch.addEventListener("input", async () => {
+    const q = fold(homeSearch.value.trim());
+    if (!q) { homeMatches = []; renderHomeResults(); return; }
+    await loadCities();
+    const starts = [], contains = [];
+    cityData.key.forEach((k, i) => { if (k.startsWith(q)) starts.push(i); else if (q.length > 2 && k.includes(q)) contains.push(i); });
+    homeMatches = starts.concat(contains).slice(0, 8); // already sorted by population
+    homeActive = homeMatches.length ? 0 : -1;
+    renderHomeResults();
+  });
+  homeSearch.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { homeActive = Math.min(homeMatches.length - 1, homeActive + 1); renderHomeResults(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { homeActive = Math.max(0, homeActive - 1); renderHomeResults(); e.preventDefault(); }
+    else if (e.key === "Enter" && homeActive >= 0) chooseHome(homeMatches[homeActive]);
+    else if (e.key === "Escape") { homeMatches = []; renderHomeResults(); }
+  });
+  homeSearch.addEventListener("blur", () => setTimeout(() => { homeResults.style.display = "none"; }, 150));
+  $("home-locate").addEventListener("click", async () => {
+    if (!navigator.geolocation) { toast("Location isn't available in this browser."); return; }
+    toast("Finding you… (your location stays on this device)");
+    await loadCities();
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const unit = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(pos.coords.longitude, pos.coords.latitude, 0), new Cesium.Cartesian3());
+      const n = nearestCity(unit);
+      setHome(n.index);
+      if (n.km > 30) toast(`Using ${cityData.cities[n.index][0]}, the nearest big city`);
+    }, () => toast("Couldn't get your location. Type a city instead."), { timeout: 10000, maximumAge: 600000 });
+  });
+
+  // ---------- Animating time (journeys, tours, clips) ----------
+  let journey = null;
+  const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
+  function stopJourney() {
+    if (!journey) return;
+    journey.stopped = true;
+    journey = null;
+    $("home-play").textContent = "▶ Play the journey";
+  }
+  // Move time from `from` to `to` over `seconds`, optionally keeping a moving point in view.
+  function animateTime(from, to, seconds, follow, done) {
+    stopJourney(); stopPlaying(); setSpin(0);
+    const j = { stopped: false };
+    journey = j;
+    const start = performance.now();
+    const height = Math.min(16000000, Math.max(8000000, viewer.camera.positionCartographic.height));
+    const frame = (now) => {
+      if (j.stopped) return;
+      const u = Math.min(1, (now - start) / (seconds * 1000));
+      const t = from + (to - from) * ease(u);
+      setTime(t);
+      if (follow) {
+        const [lat, lon] = unitToDeg(follow(t));
+        viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, height) });
+      }
+      if (u < 1) requestAnimationFrame(frame);
+      else { if (journey === j) journey = null; if (done) done(); }
+    };
+    requestAnimationFrame(frame);
+    return j;
+  }
+  scene.canvas.addEventListener("pointerdown", () => { if (journey && !journey.tour) stopJourney(); });
+  $("home-play").addEventListener("click", () => {
+    if (journey) { stopJourney(); return; }
+    if (scale === "near") setScale("deep");
+    const from = Math.max(time > 1 ? time : 250, 250);
+    $("home-play").textContent = "❚❚ Pause";
+    animateTime(Math.min(from, tMax()), 0, 14, (t) => movedUnit(home.plate, home.unit, t), () => { $("home-play").textContent = "↺ Play again"; });
+  });
+
+  // ---------- Guided tours ----------
+  // Each stop: time, a present-day place to look at (carried on its plate), camera height
+  // in km, a caption and optionally a pin.
+  const TOURS = [
+    {
+      id: "india", title: "India meets Asia", blurb: "The fastest trip of any continent, and how it built the Himalayas",
+      stops: [
+        { t: 150, at: [20, 78], h: 14000, text: "150 million years ago India is part of Gondwana, wedged between Africa, Madagascar, Antarctica and Australia." },
+        { t: 120, at: [20, 78], h: 14000, text: "Around 120 million years ago India breaks away and starts to drift north." },
+        { t: 80, at: [20, 78], h: 14000, text: "India speeds up to 15–20 cm a year, one of the fastest plate motions ever measured. The Tethys Ocean ahead of it shrinks." },
+        { t: 66, at: [19, 74], h: 12000, text: "66 million years ago huge volcanic eruptions flood western India with lava: the Deccan Traps, at the same time as the asteroid impact." },
+        { t: 50, at: [28, 84], h: 12000, text: "About 50 million years ago India hits Asia. The ocean floor between them has been swallowed, and the two continents start to crumple." },
+        { t: 20, at: [30, 85], h: 11000, text: "India keeps pushing. The crust thickens into the Himalayas and the Tibetan Plateau, the highest land on Earth." },
+        { t: 0, at: [28, 84], h: 11000, text: "Today India still moves north by about 4–5 cm a year, and the Himalayas are still rising." },
+      ],
+    },
+    {
+      id: "pangaea", title: "Pangaea breaks up", blurb: "From one supercontinent to the map we know",
+      stops: [
+        { t: 300, at: [10, 0], h: 22000, text: "300 million years ago almost all land is joined in one supercontinent, Pangaea, surrounded by a single ocean, Panthalassa." },
+        { t: 200, at: [30, -40], h: 20000, text: "200 million years ago Pangaea starts to rip apart. The central Atlantic opens between North America and Africa, and lava floods the rift." },
+        { t: 150, at: [0, 20], h: 22000, text: "By 150 million years ago the north (Laurasia) and south (Gondwana) are separating, and Gondwana itself is starting to split." },
+        { t: 100, at: [-10, -20], h: 20000, text: "100 million years ago the South Atlantic opens as South America and Africa pull apart. You can still see how their coasts fit." },
+        { t: 50, at: [10, 30], h: 22000, text: "50 million years ago Australia leaves Antarctica, and India is reaching Asia." },
+        { t: 0, at: [10, 0], h: 22000, text: "Today's map. The Atlantic is still widening by a few centimetres a year, about as fast as your fingernails grow." },
+      ],
+    },
+    {
+      id: "impact", title: "The dinosaur-killing impact", blurb: "66 million years ago, the worst day in Earth's history",
+      stops: [
+        { t: 68, at: [21.3, -89.5], h: 12000, text: "68 million years ago dinosaurs rule every continent. The Gulf of Mexico is a warm, shallow sea." },
+        { t: 66, at: [21.3, -89.5], h: 9000, pin: [21.3, -89.5, "Chicxulub"], text: "66 million years ago a rock about 10 km wide hits the sea floor off Mexico's Yucatán coast. It leaves the Chicxulub crater, 180 km across, and wipes out three quarters of all species, including every non-bird dinosaur." },
+        { t: 66, at: [19, 74], h: 12000, pin: [19, 74, "Deccan Traps"], text: "At the same time, India's Deccan Traps are pouring out lava. Scientists still debate how much they added to the disaster." },
+        { t: 60, at: [21.3, -89.5], h: 14000, text: "Mammals spread into the empty world. The crater is buried under limestone; today it lies hidden under the Yucatán Peninsula." },
+      ],
+    },
+    {
+      id: "iceage", title: "Ice Age land bridges", blurb: "20,000 years ago, when the sea was 120 m lower", near: true,
+      stops: [
+        { y: 20400, at: [64, -170], h: 6000, text: "20,000 years ago so much water is locked in ice sheets that the sea is about 120 m lower. Asia and Alaska are joined by Beringia, the land bridge the first Americans walked across." },
+        { y: 20400, at: [3, 108], h: 7000, text: "Sumatra, Java and Borneo are part of Asia. This lost land is called Sundaland." },
+        { y: 20400, at: [-8, 140], h: 7000, text: "Australia, New Guinea and Tasmania form one continent, Sahul." },
+        { y: 20400, at: [54, 3], h: 5000, text: "Britain is joined to Europe by Doggerland, now under the North Sea." },
+        { y: 20400, at: [9, 80], h: 5000, text: "Sri Lanka is joined to India." },
+        { y: 0, at: [9, 80], h: 9000, text: "As the ice melted, the sea rose and drowned these bridges. Most were gone by about 8,000 years ago." },
+      ],
+    },
+  ];
+  const tourEl = $("tour"), tourList = $("tour-list");
+  let tour = null; // { def, i, paused, timer }
+  const tourPoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
+  const pinEl = document.createElement("div");
+  pinEl.className = "home-label tour-pin"; pinEl.hidden = true;
+  document.body.appendChild(pinEl);
+  let pin = null;
+  scene.postRender.addEventListener(() => {
+    if (!pin) { pinEl.hidden = true; return; }
+    const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, viewer.camera.positionWC);
+    const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, pin.point.position, new Cesium.Cartesian2());
+    const visible = win && occluder.isPointVisible(pin.point.position);
+    pinEl.hidden = !visible;
+    if (visible) pinEl.style.transform = `translate(${win.x + 10}px, ${win.y - 26}px)`;
+  });
+  function clearPin() { tourPoints.removeAll(); pin = null; pinEl.hidden = true; }
+  function stopTime(s) { return s.y !== undefined ? s.y / 1e6 : s.t; }
+  function showStop() {
+    const s = tour.def.stops[tour.i];
+    $("tour-title").textContent = `🧭 ${tour.def.title} · ${tour.i + 1} of ${tour.def.stops.length}`;
+    $("tour-text").textContent = s.text;
+    $("tour-dots").innerHTML = tour.def.stops.map((_, k) => `<i class="${k === tour.i ? "on" : ""}"></i>`).join("");
+    clearTimeout(tour.timer);
+    clearPin();
+    const t1 = stopTime(s);
+    const place = placeOf(s.at[0], s.at[1]);
+    const [lat, lon] = unitToDeg(movedUnit(place.plate, place.unit, t1));
+    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, s.h * 1000), duration: 2.2 });
+    const myTour = tour;
+    const arrive = () => {
+      if (tour !== myTour) return;
+      if (s.pin) {
+        const p = placeOf(s.pin[0], s.pin[1]);
+        const v = movedUnit(p.plate, p.unit, t1);
+        pin = { point: tourPoints.add({ position: Cesium.Cartesian3.multiplyByScalar(v, 6378137 + trackLift(), new Cesium.Cartesian3()), pixelSize: 14, color: Cesium.Color.WHITE, outlineColor: Cesium.Color.fromCssColorString("#e0453a"), outlineWidth: 3 }) };
+        pinEl.textContent = s.pin[2];
+        scene.requestRender();
+      }
+      scheduleNext();
+    };
+    if (Math.abs(t1 - time) > 1e-6) { const j = animateTime(time, t1, 2.2, null, arrive); j.tour = true; }
+    else setTimeout(arrive, 2200);
+  }
+  function scheduleNext() {
+    clearTimeout(tour.timer);
+    if (tour.paused) return;
+    const words = tour.def.stops[tour.i].text.split(" ").length;
+    tour.timer = setTimeout(() => { if (tour && tour.i < tour.def.stops.length - 1) { tour.i++; showStop(); } }, Math.max(6000, words * 320));
+  }
+  async function startTour(id) {
+    const def = TOURS.find((d) => d.id === id);
+    if (!def) return;
+    tourList.hidden = true; closeMenu();
+    if (ground) exitGround();
+    await loadCities();
+    setSpin(0); stopPlaying();
+    if (def.near && scale !== "near") setScale("near");
+    if (!def.near && scale === "near") setScale("deep");
+    hideCards(tourEl); info.hidden = true;
+    tour = { def, i: 0, paused: false, timer: null };
+    tourEl.hidden = false;
+    $("tour-pause").textContent = "❚❚";
+    showStop();
+    saveStateSoon();
+  }
+  function endTour() {
+    if (!tour) return;
+    clearTimeout(tour.timer);
+    tour = null; stopJourney(); clearPin();
+    tourEl.hidden = true;
+    saveStateSoon();
+  }
+  $("tour-exit").addEventListener("click", endTour);
+  $("tour-next").addEventListener("click", () => { if (tour && tour.i < tour.def.stops.length - 1) { tour.i++; showStop(); } });
+  $("tour-back").addEventListener("click", () => { if (tour && tour.i > 0) { tour.i--; showStop(); } });
+  $("tour-pause").addEventListener("click", () => {
+    if (!tour) return;
+    tour.paused = !tour.paused;
+    $("tour-pause").textContent = tour.paused ? "▶︎▶︎" : "❚❚";
+    $("tour-pause").setAttribute("aria-label", tour.paused ? "Resume tour" : "Pause tour");
+    if (tour.paused) clearTimeout(tour.timer); else scheduleNext();
+  });
+  for (const d of TOURS) {
+    const b = document.createElement("button");
+    b.setAttribute("role", "menuitem");
+    b.innerHTML = `${d.title}<small>${d.blurb}</small>`;
+    b.addEventListener("click", () => startTour(d.id));
+    tourList.appendChild(b);
+  }
+  function openTourList(anchor) {
+    tourList.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    tourList.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - tourList.offsetWidth - 8))}px`;
+    tourList.style.top = `${Math.max(8, r.top - tourList.offsetHeight - 6)}px`;
+  }
+  $("tours-btn").addEventListener("click", (e) => { e.stopPropagation(); if (!tourList.hidden) { tourList.hidden = true; return; } openTourList($("tours-btn")); });
+  $("menu-tours").addEventListener("click", () => setTimeout(() => openTourList($("menu-btn")), 0));
+  document.addEventListener("pointerdown", (e) => { if (!tourList.contains(e.target) && !e.target.closest("#tours-btn, #menu-tours")) tourList.hidden = true; });
+
+  // ---------- Earth on this day ----------
+  // One event from the timeline per calendar day, shown to first-time visitors (not on
+  // shared links) until dismissed for the day.
+  const todayCard = $("today-card");
+  const dayIndex = Math.floor(Date.now() / 86400000 - new Date().getTimezoneOffset() / 1440);
+  const todayPick = (() => {
+    const pool = EVENTS.filter(([t]) => t > 0).map(([t, text]) => ({ t, text, near: false }))
+      .concat(NEAR_EVENTS.filter(([y]) => y > 0).map(([y, text]) => ({ t: y / 1e6, y, text, near: true })));
+    return pool[((dayIndex % pool.length) + pool.length) % pool.length];
+  })();
+  function showTodayCard() {
+    const p = todayPick;
+    const when = p.near ? `${fmt(Math.round(p.y / 100) * 100)} years ago` : `${fmt(p.t)} million years ago`;
+    $("today-text").innerHTML = `<h3>${when}</h3><p>${p.text}.</p>`;
+    todayCard.hidden = false;
+  }
+  $("today-close").addEventListener("click", () => { todayCard.hidden = true; try { localStorage.setItem("et-today", String(dayIndex)); } catch {} });
+  $("today-go").addEventListener("click", () => {
+    todayCard.hidden = true;
+    try { localStorage.setItem("et-today", String(dayIndex)); } catch {}
+    const p = todayPick;
+    if (p.near && scale !== "near") setScale("near");
+    if (!p.near && scale === "near") setScale("deep");
+    animateTime(time, p.t, 3, null, null);
+  });
+  function maybeShowTodayCard(sharedLink) {
+    let seen = null;
+    try { seen = localStorage.getItem("et-today"); } catch {}
+    if (!sharedLink && seen !== String(dayIndex)) showTodayCard();
+  }
+
+  // ---------- Clips: GIF or MP4 of a stretch of time ----------
+  const clip = $("clip");
+  const CLIP_TIMES = [[1000, "1 billion years ago"], [540, "540 million years ago"], [300, "300 million years ago (Pangaea)"], [250, "250 million years ago"], [200, "200 million years ago"], [150, "150 million years ago"], [100, "100 million years ago"], [66, "66 million years ago"], [50, "50 million years ago"], [0, "Today"], [-50, "50 million years from now"], [-250, "250 million years from now"]];
+  function fillClipTimes() {
+    for (const [id, def] of [["clip-from", 250], ["clip-to", 0]]) {
+      const sel = $(id);
+      sel.innerHTML = "";
+      const opts = scale === "near"
+        ? [[0.0498, "49,800 years ago"], [0.03, "30,000 years ago"], [0.02, "20,000 years ago"], [0.01, "10,000 years ago"], [0, "Today"], [-0.0498, "49,800 years from now"]]
+        : CLIP_TIMES;
+      for (const [t, label] of opts) { const o = document.createElement("option"); o.value = String(t); o.textContent = label; sel.appendChild(o); }
+      sel.value = String(scale === "near" ? (id === "clip-from" ? 0.02 : 0) : def);
+    }
+  }
+  const canMP4 = typeof VideoEncoder !== "undefined";
+  function openClip() {
+    closeMenu();
+    fillClipTimes();
+    if (!canMP4) { $("clip-format").value = "gif"; $("clip-format").querySelector('option[value="mp4"]').disabled = true; }
+    $("clip-follow").parentElement.style.display = home ? "" : "none";
+    $("clip-follow-name").textContent = home ? cityData.cities[home.index][0] : "";
+    $("clip-what").textContent = home ? `Records ${cityData.cities[home.index][0]}'s journey with the current layers.` : "Records the globe as it is now, with the current layers, while time runs.";
+    $("clip-progress").hidden = true;
+    $("clip-go").disabled = false;
+    clip.showModal();
+  }
+  $("clip-btn").addEventListener("click", openClip);
+  $("home-clip").addEventListener("click", openClip);
+  let clipCancel = false, clipRunning = false;
+  $("clip-cancel").addEventListener("click", () => { if (clipRunning) clipCancel = true; else clip.close(); });
+
+  function overlayText(ctx, W, H, t, toClip) {
+    const s = W / 720;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 6 * s;
+    ctx.fillStyle = "#fff";
+    ctx.font = `700 ${26 * s}px system-ui, -apple-system, sans-serif`;
+    const when = whenText(t);
+    ctx.fillText(when[0].toUpperCase() + when.slice(1), 20 * s, H - 46 * s);
+    ctx.font = `${14 * s}px system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.fillText("Earth Timescaped · adityainranchi.github.io/earth-timescaped", 20 * s, H - 20 * s);
+    if (home && homePoint) {
+      const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, homePoint.position, new Cesium.Cartesian2());
+      if (win) {
+        const [cx, cy] = toClip(win);
+        ctx.font = `700 ${15 * s}px system-ui, -apple-system, sans-serif`;
+        const label = cityData.cities[home.index][0];
+        const x = cx + 10 * s, y = cy - 12 * s, w = ctx.measureText(label).width + 14 * s;
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#f2b84b";
+        ctx.beginPath(); ctx.roundRect(x, y - 15 * s, w, 21 * s, 10 * s); ctx.fill();
+        ctx.fillStyle = "#1b1300"; ctx.fillText(label, x + 7 * s, y);
+      }
+    }
+    ctx.restore();
+  }
+  // Render one frame and copy it, cropped to the clip's aspect, into ctx
+  function grabFrame(ctx, W, H, t) {
+    return new Promise((resolve) => {
+      const once = () => {
+        scene.postRender.removeEventListener(once);
+        const src = scene.canvas;
+        const sAspect = src.width / src.height, dAspect = W / H;
+        let sw = src.width, sh = src.height;
+        if (sAspect > dAspect) sw = sh * dAspect; else sh = sw / dAspect;
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, W, H);
+        // screen (CSS px) position -> position in the cropped, scaled clip
+        const dpr = src.width / scene.canvas.clientWidth, k = W / sw;
+        const toClip = (win) => [(win.x * dpr - (src.width - sw) / 2) * k, (win.y * dpr - (src.height - sh) / 2) * k];
+        overlayText(ctx, W, H, t, toClip);
+        resolve();
+      };
+      scene.postRender.addEventListener(once);
+      scene.requestRender();
+    });
+  }
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  $("clip-go").addEventListener("click", async () => {
+    if (clipRunning) return;
+    const from = Number($("clip-from").value), to = Number($("clip-to").value);
+    if (from === to) { $("clip-status").textContent = "Pick two different times."; $("clip-progress").hidden = false; return; }
+    const seconds = Number($("clip-len").value), format = $("clip-format").value;
+    const follow = home && $("clip-follow").checked;
+    const fps = format === "gif" ? 12 : 24;
+    const N = Math.round(seconds * fps);
+    // Square-ish on phones (portrait), wide on computers
+    const portrait = scene.canvas.clientHeight > scene.canvas.clientWidth;
+    const W = format === "gif" ? (portrait ? 400 : 480) : (portrait ? 720 : 1280);
+    const H = format === "gif" ? (portrait ? 500 : 300) : (portrait ? 900 : 720);
+    const out = document.createElement("canvas");
+    out.width = W; out.height = H;
+    const ctx = out.getContext("2d", { willReadFrequently: format === "gif" });
+    clipRunning = true; clipCancel = false;
+    $("clip-go").disabled = true; $("clip-cancel").textContent = "Cancel";
+    $("clip-progress").hidden = false; $("clip-bar").value = 0; $("clip-status").textContent = "Starting…";
+    document.body.classList.add("recording");
+    stopJourney(); stopPlaying(); setSpin(0); if (tour) endTour();
+    const height = viewer.camera.positionCartographic.height;
+    let blob = null;
+    try {
+      let enc = null, muxer = null, gif = null, gifenc = null;
+      if (format === "gif") {
+        gifenc = await import("./vendor/gifenc.esm.js");
+        gif = gifenc.GIFEncoder();
+      } else {
+        const { Muxer, ArrayBufferTarget } = await import("./vendor/mp4-muxer.mjs");
+        muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H }, fastStart: "in-memory" });
+        enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => console.error(e) });
+        const config = { codec: "avc1.640028", width: W, height: H, bitrate: 6e6, framerate: fps };
+        if (!(await VideoEncoder.isConfigSupported(config)).supported) config.codec = "avc1.42001f";
+        enc.configure(config);
+      }
+      for (let i = 0; i < N; i++) {
+        if (clipCancel) throw new Error("cancelled");
+        const t = from + (to - from) * ease(i / (N - 1));
+        await setTime(t);
+        if (follow) {
+          const [lat, lon] = unitToDeg(movedUnit(home.plate, home.unit, t));
+          viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, Math.min(16000000, Math.max(8000000, height))) });
+        }
+        await nextFrame();
+        await grabFrame(ctx, W, H, t);
+        if (gif) {
+          const { data } = ctx.getImageData(0, 0, W, H);
+          const palette = gifenc.quantize(data, 256);
+          gif.writeFrame(gifenc.applyPalette(data, palette), W, H, { palette, delay: Math.round(1000 / fps) });
+        } else {
+          const vf = new VideoFrame(out, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+          enc.encode(vf, { keyFrame: i % (fps * 2) === 0 });
+          vf.close();
+          if (enc.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 10));
+        }
+        $("clip-bar").value = (i + 1) / N;
+        $("clip-status").textContent = `Frame ${i + 1} of ${N}`;
+      }
+      if (gif) { gif.finish(); blob = new Blob([gif.bytes()], { type: "image/gif" }); }
+      else { await enc.flush(); muxer.finalize(); blob = new Blob([muxer.target.buffer], { type: "video/mp4" }); }
+    } catch (e) {
+      if (e.message !== "cancelled") { console.error(e); $("clip-status").textContent = "Sorry, the clip couldn't be made in this browser. Try GIF."; }
+      else $("clip-status").textContent = "Cancelled.";
+    }
+    document.body.classList.remove("recording");
+    clipRunning = false;
+    $("clip-go").disabled = false; $("clip-cancel").textContent = "Close";
+    if (!blob) return;
+    const name = `earth-timescaped${home ? "-" + fold(cityData.cities[home.index][0]).replace(/[^a-z0-9]+/g, "-") : ""}.${format === "gif" ? "gif" : "mp4"}`;
+    $("clip-status").textContent = `Done: ${(blob.size / 1e6).toFixed(1)} MB`;
+    const file = new File([blob], name, { type: blob.type });
+    if (touchDevice && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: "Earth Timescaped" }); return; } catch (e) { if (e.name === "AbortError") return; }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+
   // ---------- Start ----------
   let pendingGround = null;
   const startTime = loadState();
@@ -2115,6 +2695,12 @@
     groundHour.value = String(skyHourOffset);
     enterGround(pendingGround[0], pendingGround[1]);
   }
+  if (pendingHome) {
+    await loadCities();
+    const unit = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(pendingHome[1], pendingHome[0], 0), new Cesium.Cartesian3());
+    setHome(nearestCity(unit).index, { fly: !new URLSearchParams(location.search).get("v") });
+  }
+  maybeShowTodayCard(startedWithLink);
   window.__setTime = setTime;
   window.__ready = true;
 })();
