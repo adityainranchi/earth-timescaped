@@ -258,7 +258,7 @@ body.recording #corner-tools, body.recording .card, body.recording #info { visib
   #info { z-index: 7; }
   #tour-list { left: 8px !important; right: 8px; width: auto; }
 }
-#home-card, #tour { top: auto; bottom: 168px; }
+#home-card, #tour { top: auto; bottom: 186px; }
 @media (max-width: 720px) { #home-card, #tour { bottom: 204px; } }
 
 /* Phones: stack the corner tools and cards just above the timeline, whatever its height */
@@ -282,3 +282,5 @@ body.ground-mode #today-banner { display: none; }
   #today-banner-past { display: none; }
   #corner-tools .pill { padding: 8px 10px; }
 }
+
+@media (max-width: 720px) { #controls { top: calc(var(--title-h, 96px) + 16px); max-height: calc(100% - var(--title-h, 96px) - var(--tl-h, 150px) - 40px); } }

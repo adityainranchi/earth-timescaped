@@ -810,7 +810,9 @@
   function updateTodayBanner() {
     todayMapBtn.setAttribute("aria-pressed", String(outlineToggle.checked));
     todayBanner.hidden = !outlineToggle.checked || !!ground;
-    $("today-banner-what").textContent = scale === "near" ? "Yellow lines = today's coastlines" : "Yellow lines = today's countries";
+    const same = scale === "near" && Math.abs(seaLevelAt(time)) < 10;
+    $("today-banner-where").textContent = same ? "." : ", where they are now.";
+    $("today-banner-what").textContent = same ? "Today's coastlines match the map right now" : scale === "near" ? "Yellow lines = today's coastlines" : "Yellow lines = today's countries";
     const when = whenText(time);
     $("today-banner-past").textContent = scale === "near" && Math.abs(seaLevelAt(time)) < 10 ? "Hidden for now: the sea is at today's level, so they'd sit on the map's own coast."
       : when === "today" ? "The map underneath is also today, so they match." : `The land and sea underneath are the world ${when}.`;
@@ -2123,6 +2125,7 @@
   // Phones: keep the buttons and cards just above the timeline as its height changes
   const timelineEl = $("timeline");
   new ResizeObserver(() => document.body.style.setProperty("--tl-h", `${timelineEl.offsetHeight + 8}px`)).observe(timelineEl);
+  new ResizeObserver(() => document.body.style.setProperty("--title-h", `${$("title").offsetHeight}px`)).observe($("title"));
   if (window.innerWidth <= 720) $("home-search").placeholder = "Find your city…";
 
   // ---------- Where was my home? ----------
@@ -2244,6 +2247,8 @@
   function setHome(index, { fly = true } = {}) {
     const c = cityData.cities[index];
     home = { index, plate: c[6], unit: cityData.unit[index] };
+    stopJourney();
+    $("home-play").textContent = "▶ Play the journey";
     homeLabel.textContent = c[0];
     homeKey = "";
     if (homePoint) { homePoints.remove(homePoint); homePoint = null; }
@@ -2325,10 +2330,12 @@
     if (!journey) return;
     journey.stopped = true;
     journey = null;
-    $("home-play").textContent = "▶ Play the journey";
+    if ($("home-play").textContent.includes("Pause")) $("home-play").textContent = "▶ Continue";
   }
   // Move time from `from` to `to` over `seconds`, optionally keeping a moving point in view.
-  function animateTime(from, to, seconds, follow, done) {
+  // With bySlider, time moves at a steady pace along the timeline (which gives recent
+  // eras more room) instead of a steady number of years per second.
+  function animateTime(from, to, seconds, follow, done, bySlider = false) {
     stopJourney(); stopPlaying(); setSpin(0);
     const j = { stopped: false };
     journey = j;
@@ -2337,7 +2344,7 @@
     const frame = (now) => {
       if (j.stopped) return;
       const u = Math.min(1, (now - start) / (seconds * 1000));
-      const t = from + (to - from) * ease(u);
+      const t = bySlider ? toTime(toPos(from) + (toPos(to) - toPos(from)) * u) : from + (to - from) * ease(u);
       setTime(t);
       if (follow) {
         const [lat, lon] = unitToDeg(follow(t));
@@ -2350,12 +2357,16 @@
     return j;
   }
   scene.canvas.addEventListener("pointerdown", () => { if (journey && !journey.tour) stopJourney(); });
+  // About 45 seconds from 250 Ma to today, at a steady pace along the timeline
+  const JOURNEY_FROM = 250, JOURNEY_SECONDS = 45;
   $("home-play").addEventListener("click", () => {
-    if (journey) { stopJourney(); return; }
+    if (journey) { stopJourney(); $("home-play").textContent = "▶ Continue"; return; }
     if (scale === "near") setScale("deep");
-    const from = Math.max(time > 1 ? time : 250, 250);
+    const resume = $("home-play").textContent.includes("Continue") && time > 0.01;
+    const from = resume ? time : JOURNEY_FROM;
+    const seconds = JOURNEY_SECONDS * (toPos(0) - toPos(from)) / (toPos(0) - toPos(JOURNEY_FROM));
     $("home-play").textContent = "❚❚ Pause";
-    animateTime(Math.min(from, tMax()), 0, 14, (t) => movedUnit(home.plate, home.unit, t), () => { $("home-play").textContent = "↺ Play again"; });
+    animateTime(from, 0, Math.max(2, seconds), (t) => movedUnit(home.plate, home.unit, t), () => { $("home-play").textContent = "↺ Play again"; }, true);
   });
 
   // ---------- Guided tours ----------
