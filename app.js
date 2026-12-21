@@ -59,6 +59,7 @@
     };
   });
   scene.preRender.addEventListener(() => {
+    if (document.body.classList.contains("ground-mode")) return;
     const c = viewer.camera.positionCartographic;
     if (!c) return;
     const floor = Math.max(MIN_ALTITUDE, 9000 * exaggerationNow() + 150000);
@@ -491,7 +492,7 @@
     const key = settingsKey();
     const have = bundles.get(step.label);
     if (have && have.key === key) return have.ready;
-    const entry = { key, step, prims: null, appearance: null };
+    const entry = { key, step, data, prims: null, appearance: null };
     entry.ready = composeTexture(step, data).then((texture) => {
       if (bundles.get(step.label) !== entry) return null; // superseded
       const appearance = new Cesium.MaterialAppearance({
@@ -624,6 +625,7 @@
     for (const { prim } of b.prims) prim.show = true;
     if (b.seamPrim) b.seamPrim.show = true;
     placeBundle(b);
+    if (ground) placeObserver();
   }
 
   let wantedLabel = null;
@@ -640,6 +642,7 @@
     updateTrackMarkers();
     updateMagnetic(false);
     updateSkyForTime();
+    if (ground) placeObserver();
     scene.requestRender();
     if (shown && shown.step === step && shown.key === settingsKey()) return;
     wantedLabel = step.label;
@@ -1104,13 +1107,16 @@
   // Names for pole stars that are not in the bright-star name list
   const POLE_STARS = [[211.097, 64.376, "Thuban"], [354.837, 77.632, "Errai"], [319.645, 62.586, "Alderamin"], [222.676, 74.156, "Kochab"], [342.42, 66.2, "Iota Cephei"], [264.866, 46.006, "Iota Herculis"], [288.139, 67.661, "Delta Draconis"], [262.608, 52.301, "Rastaban"], [269.152, 51.489, "Eltanin"], [311.553, 61.839, "Eta Cephei"], [230.182, 71.834, "Pherkad"], [322.165, 70.561, "Alfirk"]];
 
+  // Hours added to the real clock (the ground view's time-of-night control)
+  let skyHourOffset = 0;
+  const skyDate = () => Cesium.JulianDate.addHours(Cesium.JulianDate.now(), skyHourOffset, new Cesium.JulianDate());
   // Sky frame -> Earth-fixed frame for the current moment and era
   function updateSky() {
     const on = skyToggle.checked;
     skyLines.show = on;
     skyLayer.style.display = on ? "" : "none";
     // Earth's daily turn (sidereal time) right now; precession is ignored (tiny on this scale)
-    const spin = Cesium.Transforms.computeTemeToPseudoFixedMatrix(Cesium.JulianDate.now(), new Cesium.Matrix3());
+    const spin = Cesium.Transforms.computeTemeToPseudoFixedMatrix(skyDate(), new Cesium.Matrix3());
     // In deep time the spin axis pointed elsewhere over the mantle: tilt the sky with it
     let tilt = Cesium.Matrix3.IDENTITY;
     if (magnetic && time > 0) {
@@ -1140,6 +1146,7 @@
     else if (time > 0.5) skyStatus.innerHTML = `Shown as the stars look today. ${time >= 1000 ? "A billion" : fmt(time) + " million"} years ago they were in quite different places: the Sun and stars drift around the galaxy, so none of today's constellations existed.`;
     else if (time < -0.5) skyStatus.innerHTML = `Shown as the stars look today. In ${fmt(-time)} million years they will have moved to quite different places as the Sun and stars drift around the galaxy.`;
     else skyStatus.innerHTML = "The sky as it is right now, turning with the Earth. Look past the globe from any side to see which stars are behind it.";
+    if (ground) updateGroundSky();
     scene.requestRender();
   }
   let skyEra = null;
@@ -1163,13 +1170,301 @@
     for (const { dir, el } of skyLabels) {
       Cesium.Matrix3.multiplyByVector(skyRot, dir, w);
       skyRay.origin = cam; skyRay.direction = w;
-      const hidden = Cesium.IntersectionTests.rayEllipsoid(skyRay, Cesium.Ellipsoid.WGS84);
+      const gh = ground ? belowHorizon(w) : null;
+      const hidden = gh !== null ? gh : Cesium.IntersectionTests.rayEllipsoid(skyRay, Cesium.Ellipsoid.WGS84);
       Cesium.Cartesian3.multiplyByScalar(w, SKY_R, w);
       Cesium.Cartesian3.add(w, cam, w);
       const win = !hidden && Cesium.SceneTransforms.worldToWindowCoordinates(scene, w, scratch);
       el.style.display = win ? "block" : "none";
       if (win) el.style.transform = `translate(${win.x + 6}px, ${win.y - 8}px)`;
     }
+  });
+
+
+  // ---------- Stand on the ground and look at the sky ----------
+  // The observer is fixed to a spot of crust (by its present-day position) and moves with its plate
+  // through time. The camera sits on the terrain at true scale (1x), looks around by dragging, and
+  // the horizon profile from the elevation grid decides which stars mountains hide.
+  const groundEl = $("ground"), groundInfo = $("ground-info"), groundHour = $("ground-hour"), groundHourLabel = $("ground-hour-label");
+  let ground = null; // { p0: Cartesian3 unit (today), heading, pitch, saved: {view, exaggeration}, profile, obs }
+  let sunPrim = null;
+  const compassLayer = document.createElement("div");
+  compassLayer.id = "compass-labels";
+  document.body.appendChild(compassLayer);
+  const compassEls = ["N", "E", "S", "W"].map((t) => { const el = document.createElement("div"); el.className = "compass"; el.textContent = t; compassLayer.appendChild(el); return el; });
+  const R_EARTH = 6371000;
+
+  // Which plate of the shown keyframe carries the observer, and where it sits on the keyframe map
+  function observerOnKeyframe(b) {
+    const rot = b.rot, data = b.data;
+    if (!rot || !data) return null;
+    const nPlates = rot.q.length / (rot.nt * 4);
+    const v = new Cesium.Cartesian3(), m = new Cesium.Matrix4();
+    const cellAt = (row, col) => data.plates[Math.min(MH - 1, Math.max(0, row)) * MW + ((col % MW) + MW) % MW];
+    // Each plate's rotation puts the spot somewhere; the right plate is the one that owns the
+    // ground it lands on. Where plates overlap or the grid is coarse, accept a nearby match.
+    let best = null;
+    for (let j = 0; j < nPlates; j++) {
+      plateMatrix(rot, j, b.step.time, null, m);
+      Cesium.Matrix4.multiplyByPointAsVector(m, ground.p0, v);
+      const lat = Cesium.Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, v.z))));
+      const lon = Cesium.Math.toDegrees(Math.atan2(v.y, v.x));
+      const row = Math.round(90 - lat), col = Math.round(lon + 180);
+      let score = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        if (cellAt(row + dy, col + dx) === j) score += dx === 0 && dy === 0 ? 10 : 3 - Math.max(Math.abs(dx), Math.abs(dy));
+      }
+      if (j === 0) score = Math.min(score, 0.5); // "no plate" only as a last resort
+      if (score > 0 && (!best || score > best.score)) best = { j, lat, lon, score };
+    }
+    if (best) return best;
+    plateMatrix(rot, 0, b.step.time, null, m);
+    Cesium.Matrix4.multiplyByPointAsVector(m, ground.p0, v);
+    return { j: 0, lat: Cesium.Math.toDegrees(Math.asin(v.z)), lon: Cesium.Math.toDegrees(Math.atan2(v.y, v.x)) };
+  }
+  // Height of the shown mesh (true scale) at a keyframe lat/lon: bilinear over the 1° mesh nodes
+  function meshHeightAt(data, lat, lon) {
+    const fx = (lon + 180) / stride / T.resolutionDegrees, fy = (90 - lat) / stride / T.resolutionDegrees;
+    const x0 = Math.min(MW - 2, Math.max(0, Math.floor(fx))), y0 = Math.min(MH - 2, Math.max(0, Math.floor(fy)));
+    const h = (x, y) => shownHeight(data.elev[Math.min(T.height - 1, y * stride) * T.width + Math.min(T.width - 1, x * stride)]);
+    const dx = fx - x0, dy = fy - y0;
+    // same two triangles per cell as the mesh (diagonal from top-right to bottom-left)
+    const ha = h(x0, y0), hb = h(x0 + 1, y0), hc = h(x0, y0 + 1), hd = h(x0 + 1, y0 + 1);
+    return dx + dy <= 1 ? ha + dx * (hb - ha) + dy * (hc - ha) : hd + (1 - dx) * (hc - hd) + (1 - dy) * (hb - hd);
+  }
+  // Highest terrain angle (radians above the true horizontal) in 360 directions, out to 400 km
+  function horizonProfile(data, lat, lon, eye, sea) {
+    const prof = new Float32Array(360);
+    const la = Cesium.Math.toRadians(lat), lo = Cesium.Math.toRadians(lon);
+    for (let a = 0; a < 360; a++) {
+      const az = Cesium.Math.toRadians(a);
+      let best = -Math.PI / 2;
+      for (let d = 5000; d <= 400000; d += d < 50000 ? 5000 : 15000) {
+        const dd = d / R_EARTH;
+        const la2 = Math.asin(Math.sin(la) * Math.cos(dd) + Math.cos(la) * Math.sin(dd) * Math.cos(az));
+        const lo2 = lo + Math.atan2(Math.sin(az) * Math.sin(dd) * Math.cos(la), Math.cos(dd) - Math.sin(la) * Math.sin(la2));
+        const hgt = Math.max(meshHeightAt(data, Cesium.Math.toDegrees(la2), Cesium.Math.toDegrees(lo2)), sea);
+        const ang = Math.atan2(hgt - eye, d) - d / (2 * R_EARTH); // Earth's curvature drops far ground away
+        if (ang > best) best = ang;
+      }
+      prof[a] = best;
+    }
+    return prof;
+  }
+  // Local frame at the observer: up, and north towards the spin axis of the era
+  function localFrame(pos) {
+    const up = Cesium.Cartesian3.normalize(pos, new Cesium.Cartesian3());
+    const [plat, plon] = magnetic ? poleAt(Math.max(time, 0)) : [90, 0];
+    const axis = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(plon, plat, 0), new Cesium.Cartesian3());
+    let north = Cesium.Cartesian3.subtract(axis, Cesium.Cartesian3.multiplyByScalar(up, Cesium.Cartesian3.dot(axis, up), new Cesium.Cartesian3()), new Cesium.Cartesian3());
+    if (Cesium.Cartesian3.magnitude(north) < 1e-6) north = Cesium.Cartesian3.cross(Cesium.Cartesian3.UNIT_X, up, new Cesium.Cartesian3());
+    Cesium.Cartesian3.normalize(north, north);
+    const east = Cesium.Cartesian3.cross(north, up, new Cesium.Cartesian3());
+    return { up, north, east, axis };
+  }
+  function altAz(frame, dir) {
+    const alt = Math.asin(Math.max(-1, Math.min(1, Cesium.Cartesian3.dot(dir, frame.up))));
+    let az = Math.atan2(Cesium.Cartesian3.dot(dir, frame.east), Cesium.Cartesian3.dot(dir, frame.north));
+    if (az < 0) az += 2 * Math.PI;
+    return { alt, az };
+  }
+  // Hidden by the ground or the mountains around the observer?
+  function belowHorizon(dirWorld) {
+    if (!ground || !ground.obs) return null;
+    const { alt, az } = altAz(ground.obs.frame, dirWorld);
+    // profile is in the keyframe's local frame; the difference to the true-north frame is small
+    const a = ((Math.round(Cesium.Math.toDegrees(az - ground.obs.azShift)) % 360) + 360) % 360;
+    return alt < Math.max(ground.profile ? ground.profile[a] : -ground.obs.dip, -ground.obs.dip);
+  }
+
+  function placeObserver() {
+    if (!ground || !shown || !shown.rot) return;
+    if (!shown.data) return;
+    const k = observerOnKeyframe(shown);
+    if (!k) return;
+    const m = plateMatrix(shown.rot, k.j, time, null, new Cesium.Matrix4());
+    const dir = Cesium.Matrix4.multiplyByPointAsVector(m, ground.p0, new Cesium.Cartesian3());
+    Cesium.Cartesian3.normalize(dir, dir);
+    const sea = seaLevelAt(time);
+    const carto = Cesium.Cartographic.fromCartesian(Cesium.Cartesian3.multiplyByScalar(dir, R_EARTH, new Cesium.Cartesian3()));
+    // Height of the drawn crust right here: drop a ray onto the mesh (falls back to the grid)
+    const gridH = meshHeightAt(shown.data, k.lat, k.lon) * exaggeration;
+    // the flat triangles sag below the curved Earth between nodes (up to ~250 m), so the camera
+    // stands on the drawn surface while heights are quoted from the grid
+    let meshH = gridH;
+    const top = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, 30000);
+    const down = Cesium.Cartesian3.negate(Cesium.Cartesian3.normalize(top, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+    try {
+      const hit = scene.pickFromRay(new Cesium.Ray(top, down), [backdrop]);
+      if (hit && hit.position && hit.object && typeof hit.object.id === "string" && (hit.object.id.startsWith("crust|") || hit.object.id === "seam")) {
+        meshH = Cesium.Cartographic.fromCartesian(hit.position).height;
+      }
+    } catch (e) { /* older Cesium or nothing drawn yet: keep the grid height */ }
+    const standH = Math.max(gridH, sea);
+    const eye = Math.max(meshH, sea) + 3; // eye height above the drawn ground
+    const pos = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, eye);
+    const key = `${shown.step.label}|${shown.key}|${k.j}|${Math.round(sea)}`;
+    if (ground.profileKey !== key) {
+      ground.profile = horizonProfile(shown.data, k.lat, k.lon, standH + 3, sea);
+      ground.profileKey = key;
+    }
+    const frame = localFrame(pos);
+    // azimuth shift between the keyframe map's north and this era's true north
+    const enu = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
+    const geoNorth = Cesium.Matrix4.multiplyByPointAsVector(enu, Cesium.Cartesian3.UNIT_Y, new Cesium.Cartesian3());
+    const azShift = Math.atan2(Cesium.Cartesian3.dot(geoNorth, frame.east), Cesium.Cartesian3.dot(geoNorth, frame.north));
+    ground.obs = { pos, frame, eye: standH - sea, dip: Math.acos(R_EARTH / (R_EARTH + Math.max(standH - sea, 0))), azShift, lat: carto.latitude };
+    viewer.camera.setView({
+      destination: pos,
+      orientation: { heading: ground.heading - azShift, pitch: ground.pitch, roll: 0 },
+    });
+    updateGroundSky();
+  }
+
+  function updateGroundSky() {
+    if (!ground || !ground.obs) return;
+    const { frame, eye, dip } = ground.obs;
+    // pole star height = angle of the spin axis above the horizon (= the latitude of the era)
+    const pole = altAz(frame, frame.axis).alt;
+    // the Sun, in the same frame as the stars
+    const jd = skyDate();
+    const sunI = Cesium.Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(jd, new Cesium.Cartesian3());
+    Cesium.Cartesian3.normalize(sunI, sunI);
+    const sun = Cesium.Matrix3.multiplyByVector(skyRot, sunI, new Cesium.Cartesian3());
+    const sunAlt = Cesium.Math.toDegrees(altAz(frame, sun).alt);
+    // local solar time from the Sun's hour angle about the spin axis
+    const proj = (v) => { const p = Cesium.Cartesian3.subtract(v, Cesium.Cartesian3.multiplyByScalar(frame.axis, Cesium.Cartesian3.dot(v, frame.axis), new Cesium.Cartesian3()), new Cesium.Cartesian3()); return Cesium.Cartesian3.normalize(p, p); };
+    const su = proj(sun), ou = proj(frame.up);
+    const ha = Math.atan2(Cesium.Cartesian3.dot(Cesium.Cartesian3.cross(su, ou, new Cesium.Cartesian3()), frame.axis), Cesium.Cartesian3.dot(su, ou));
+    const lst = (((12 + Cesium.Math.toDegrees(ha) / 15) % 24) + 24) % 24;
+    ground.lst = lst;
+    // sky colour and star visibility from the Sun's height
+    const night = sunAlt < -18 ? 1 : sunAlt > 0 ? 0 : -sunAlt / 18;
+    scene.backgroundColor = Cesium.Color.lerp(Cesium.Color.fromCssColorString("#4f86c6"), Cesium.Color.BLACK, Math.pow(night, 0.6), new Cesium.Color());
+    skyPoints.show = sunAlt < -4;
+    skyLines.show = skyToggle.checked && sunAlt < -6;
+    skyLayer.style.display = skyToggle.checked && sunAlt < -6 ? "" : "none";
+    if (sunPrim) { magPoints.remove(sunPrim); sunPrim = null; }
+    if (sunAlt > -1) sunPrim = magPoints.add({ position: Cesium.Cartesian3.add(ground.obs.pos, Cesium.Cartesian3.multiplyByScalar(sun, 1e8, new Cesium.Cartesian3()), new Cesium.Cartesian3()), pixelSize: 28, color: Cesium.Color.fromCssColorString("#fff3b0") });
+    // how many catalogue stars are up, and how many the terrain hides
+    let up = 0, hidden = 0;
+    const v = new Cesium.Cartesian3();
+    if (skyData) for (const [ra, dec, , , pmra, pmdec] of skyData.stars) {
+      skyDir(ra, dec, pmra, pmdec, skyTau, v);
+      Cesium.Matrix3.multiplyByVector(skyRot, v, v);
+      const { alt, az } = altAz(frame, v);
+      if (alt < -dip) continue;
+      const a = ((Math.round(Cesium.Math.toDegrees(az - ground.obs.azShift)) % 360) + 360) % 360;
+      if (alt < ground.profile[a]) hidden++; else up++;
+    }
+    const hh = Math.floor(lst), mm = Math.floor((lst - hh) * 60);
+    const lat = Cesium.Math.toDegrees(pole);
+    const daylight = sunAlt > 0 ? "Daytime: the Sun hides the stars." : sunAlt > -12 ? "Twilight: only the brightest stars show." : "Night.";
+    groundInfo.innerHTML =
+      `<b>${eye > 1 ? `${fmt(eye)} m above sea level` : "At sea level"}</b> · horizon dips ${Cesium.Math.toDegrees(dip).toFixed(1)}° · local time ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} · ${daylight}<br>` +
+      `${fmt(up)} bright stars above your horizon${hidden ? `, ${fmt(hidden)} hidden behind hills and mountains` : ""}. ` +
+      `The celestial ${lat >= 0 ? "north" : "south"} pole is ${Math.abs(lat).toFixed(0)}° up${lat >= 0 ? (time === 0 || scale === "near" ? " (Polaris is close to it)" : "") : ""}, so ${whenText(time) === "today" ? "you are" : `${whenText(time)} this spot was`} ${Math.abs(lat) < 0.5 ? "on the equator" : `at ${Math.abs(lat).toFixed(0)}°${lat >= 0 ? "N" : "S"}`}.`;
+    scene.requestRender();
+  }
+
+  // Compass letters on the horizon, and star/constellation labels hidden by terrain
+  scene.postRender.addEventListener(() => {
+    compassLayer.style.display = ground && ground.obs ? "" : "none";
+    if (!ground || !ground.obs) return;
+    const { frame, pos } = ground.obs;
+    const dirs = [frame.north, frame.east, Cesium.Cartesian3.negate(frame.north, new Cesium.Cartesian3()), Cesium.Cartesian3.negate(frame.east, new Cesium.Cartesian3())];
+    dirs.forEach((d, i) => {
+      const w = Cesium.Cartesian3.add(pos, Cesium.Cartesian3.multiplyByScalar(d, 1e6, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+      const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, w, scratch);
+      const inFront = Cesium.Cartesian3.dot(d, viewer.camera.directionWC) > 0;
+      compassEls[i].style.display = win && inFront ? "block" : "none";
+      if (win) compassEls[i].style.transform = `translate(${win.x - 8}px, ${win.y + 6}px)`;
+    });
+  });
+
+  // Look around by dragging; wheel or pinch zooms the field of view
+  let dragging = null;
+  const groundHandler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
+  groundHandler.setInputAction((e) => { if (ground) dragging = { x: e.position.x, y: e.position.y }; }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
+  groundHandler.setInputAction(() => { dragging = null; }, Cesium.ScreenSpaceEventType.LEFT_UP);
+  groundHandler.setInputAction((e) => {
+    if (!ground || !dragging) return;
+    const fov = viewer.camera.frustum.fov || 1;
+    const k = fov / scene.canvas.clientHeight;
+    ground.heading -= (e.endPosition.x - dragging.x) * k;
+    ground.pitch = Math.max(-0.5, Math.min(Math.PI / 2 - 0.01, ground.pitch + (e.endPosition.y - dragging.y) * k));
+    dragging = { x: e.endPosition.x, y: e.endPosition.y };
+    viewer.camera.setView({ destination: ground.obs.pos, orientation: { heading: ground.heading - ground.obs.azShift, pitch: ground.pitch, roll: 0 } });
+    scene.requestRender();
+  }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+  groundHandler.setInputAction((delta) => {
+    if (!ground) return;
+    const f = viewer.camera.frustum;
+    f.fov = Math.max(Cesium.Math.toRadians(15), Math.min(Cesium.Math.toRadians(110), f.fov * (delta > 0 ? 0.9 : 1.1)));
+    scene.requestRender();
+  }, Cesium.ScreenSpaceEventType.WHEEL);
+
+  function enterGround(todayLat, todayLon) {
+    if (!ground) {
+      ground = {
+        saved: {
+          view: { destination: Cesium.Cartesian3.clone(viewer.camera.positionWC), orientation: { direction: Cesium.Cartesian3.clone(viewer.camera.directionWC), up: Cesium.Cartesian3.clone(viewer.camera.upWC) } },
+          exaggeration, fov: viewer.camera.frustum.fov,
+          lines: magToggle.checked, mpoles: magPoleToggle.checked, tracks: ui.tracks.checked,
+        },
+      };
+    }
+    ground.p0 = Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(todayLon, todayLat, 0), new Cesium.Cartesian3());
+    ground.todayLat = todayLat; ground.todayLon = todayLon;
+    ground.heading = 0; ground.pitch = Cesium.Math.toRadians(12);
+    ground.profileKey = null;
+    document.body.classList.add("ground-mode");
+    groundEl.hidden = false;
+    info.hidden = true;
+    scene.screenSpaceCameraController.enableInputs = false;
+    if (scene.skyAtmosphere) scene.skyAtmosphere.show = false; // the sky colour comes from our Sun instead
+    viewer.camera.frustum.fov = Cesium.Math.toRadians(75);
+    magToggle.checked = false; magPoleToggle.checked = false; ui.tracks.checked = false;
+    updateMagnetic(true); drawTracks();
+    if (exaggeration !== 1) { exaggeration = 1; ui.relief.value = "1"; ui.reliefValue.textContent = "1×"; updateBackdrop(); }
+    refresh();
+    placeObserver();
+    saveStateSoon();
+  }
+  function exitGround() {
+    if (!ground) return;
+    const s = ground.saved;
+    ground = null;
+    document.body.classList.remove("ground-mode");
+    groundEl.hidden = true;
+    scene.screenSpaceCameraController.enableInputs = true;
+    if (scene.skyAtmosphere) scene.skyAtmosphere.show = true;
+    scene.backgroundColor = Cesium.Color.BLACK;
+    skyPoints.show = true;
+    if (sunPrim) { magPoints.remove(sunPrim); sunPrim = null; }
+    viewer.camera.frustum.fov = s.fov;
+    magToggle.checked = s.lines; magPoleToggle.checked = s.mpoles; ui.tracks.checked = s.tracks;
+    exaggeration = s.exaggeration; ui.relief.value = String(exaggeration); ui.reliefValue.textContent = `${exaggeration}×`;
+    updateBackdrop();
+    viewer.camera.setView(s.view);
+    updateMagnetic(true);
+    updateSky();
+    refresh();
+    saveStateSoon();
+  }
+  $("ground-exit").addEventListener("click", exitGround);
+  groundHour.addEventListener("input", () => {
+    skyHourOffset = Number(groundHour.value);
+    groundHourLabel.textContent = skyHourOffset === 0 ? "now" : `${skyHourOffset > 0 ? "+" : ""}${skyHourOffset} h`;
+    updateSky();
+  });
+  $("ground-midnight").addEventListener("click", () => {
+    if (!ground || ground.lst === undefined) return;
+    let delta = ((((24 - ground.lst) % 24) + 36) % 24) - 12; // hours to the nearest local midnight
+    skyHourOffset = Math.max(-24, Math.min(24, Math.round((skyHourOffset + delta) * 4) / 4));
+    groundHour.value = String(skyHourOffset);
+    groundHourLabel.textContent = `${skyHourOffset > 0 ? "+" : ""}${skyHourOffset} h`;
+    updateSky();
   });
 
   // ---------- Slider and play ----------
@@ -1390,6 +1685,11 @@
         ? `<p>This crust has since moved <strong>${fmt(moved)} km</strong> to reach where it is today (${where}).</p>`
         : `<p>In this projection it will have moved <strong>${fmt(moved)} km</strong> from where it is today (${where}).</p>`;
       infoBody.innerHTML = `<h3>${title}</h3><p class="muted">${whenText(time)[0].toUpperCase() + whenText(time).slice(1)}</p><p>${ground}.</p>${movedText}`;
+      const stand = document.createElement("button");
+      stand.className = "action";
+      stand.textContent = "Stand here and look at the sky";
+      stand.addEventListener("click", () => enterGround(lat, lon));
+      infoBody.appendChild(stand);
       if (cid) {
         const btn = document.createElement("button");
         btn.className = "action";
@@ -1409,6 +1709,7 @@
   }
   function saveState() {
     const q = new URLSearchParams();
+    if (ground) { q.set("g", `${ground.todayLat.toFixed(3)},${ground.todayLon.toFixed(3)}`); if (skyHourOffset) q.set("gh", String(skyHourOffset)); }
     if (scale === "near") { q.set("ts", "near"); q.set("y", String(Math.round(time * 1e6))); }
     else q.set("t", String(Math.round(time * 2) / 2));
     if (selected.size) q.set("c", [...selected].map(([id, css]) => `${id}~${css.slice(1)}`).join(","));
@@ -1455,6 +1756,10 @@
         orientation: { heading: Cesium.Math.toRadians(v[3]), pitch: Cesium.Math.toRadians(v[4]), roll: 0 },
       });
     }
+    const g = (q.get("g") || "").split(",").map(Number);
+    if (g.length === 2 && g.every(Number.isFinite)) pendingGround = g;
+    const gh = Number(q.get("gh"));
+    if (Number.isFinite(gh) && gh) { skyHourOffset = Math.max(-24, Math.min(24, gh)); }
     if (q.get("ts") === "near") {
       setScale("near", false);
       const y = Number(q.get("y"));
@@ -1544,12 +1849,17 @@
   $("about-btn").addEventListener("click", () => $("about").showModal());
 
   // ---------- Start ----------
+  let pendingGround = null;
   const startTime = loadState();
   ui.slider.value = String(toPos(startTime));
   renderSelected();
   updateBackdrop();
   drawTracks();
   await setTime(startTime);
+  if (pendingGround) {
+    groundHour.value = String(skyHourOffset);
+    enterGround(pendingGround[0], pendingGround[1]);
+  }
   window.__setTime = setTime;
   window.__ready = true;
 })();

@@ -149,3 +149,21 @@ body.near-scale #event-marks span { background: #8fd0ff; }
 #time-label .proj.spec { color: #ff8a5c; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
 .pole-label.tp { background: #f4f4f4; color: #111; }
 .pole-label.yr { background: rgba(0,0,0,.55); font-weight: 500; font-size: 10px; padding: 2px 4px; box-shadow: none; }
+
+/* Ground view */
+#ground { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 32px)); padding: 10px 14px; z-index: 6; font-size: 13px; line-height: 1.45; }
+#ground .ground-top { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
+#ground .ground-top .muted { color: var(--muted); font-size: 12px; flex: 1; }
+#ground button { background: var(--accent); color: #1b1300; border: 0; border-radius: 6px; padding: 5px 10px; font-weight: 600; cursor: pointer; }
+#ground-info { color: var(--text); }
+.ground-hour { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+.ground-hour input { flex: 1; }
+.ground-hour button { background: transparent !important; color: var(--text) !important; border: 1px solid var(--border) !important; font-weight: 500 !important; }
+#compass-labels { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.compass { position: absolute; left: 0; top: 0; font: 700 15px/1 system-ui, sans-serif; color: #ffd27a; text-shadow: 0 0 4px #000; }
+body.ground-mode #title, body.ground-mode #corner-tools, body.ground-mode #pole-labels, body.ground-mode #track-labels { display: none; }
+#info button.action + button.action { margin-left: 6px; }
+@media (max-width: 720px) {
+  #ground { top: 56px; font-size: 12px; }
+  #ground .ground-top .muted { display: none; }
+}
