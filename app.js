@@ -362,7 +362,7 @@
   function staticLayer(step, data) {
     const key = staticKey();
     if (!data.static[key]) {
-      const opts = { T, mode, borders: ui.borders.checked, showBoundaries: ui.boundaries.checked, texW: TEX_W, seaLevel: seaBin() };
+      const opts = { T, mode, borders: ui.borders.checked, showBoundaries: ui.boundaries.checked, texW: TEX_W, seaLevel: seaBin(), up: TEX_W >= 4096 ? 4 : 2 };
       const keys = Object.keys(data.static);
       if (keys.length >= 3) delete data.static[keys[0]];
       Object.assign(data.static, {
@@ -649,6 +649,7 @@
     saveStateSoon();
     // The click popup describes one moment; close it once the time moves on.
     if (scale === "near" && outlineToggle.checked) updateOutlines();
+    else if (outlineToggle.checked) updateTodayBanner();
     const popup = document.getElementById("info");
     if (!popup.hidden && popup.dataset.t && Math.abs(Number(popup.dataset.t) - time) > 1e-6) popup.hidden = true;
     const index = nearestStepIndex(time);
@@ -714,12 +715,12 @@
   // terrain (no depth test); the material drops the far side of the Earth itself.
   const outlineToggle = $("toggle-outlines");
   let outlinePrim = null, outlineLoad = null;
-  const OUTLINE_COLOR = "#ff4fd8"; // magenta: unlike anything on the map itself
-  function outlineMaterial(alpha) {
+  const OUTLINE_COLOR = "#ffe600"; // vivid yellow: stands out on both land and sea
+  function outlineMaterial(alpha, css = OUTLINE_COLOR) {
     return new Cesium.Material({
       translucent: true,
       fabric: {
-        uniforms: { color: Cesium.Color.fromCssColorString(OUTLINE_COLOR).withAlpha(alpha) },
+        uniforms: { color: Cesium.Color.fromCssColorString(css).withAlpha(alpha) },
         source: `czm_material czm_getMaterial(czm_materialInput materialInput) {
           czm_material m = czm_getDefaultMaterial(materialInput);
           // Work in thousands of km: phone GPUs may use 16-bit floats here, and the
@@ -734,7 +735,7 @@
       },
     });
   }
-  function outlinePrimitive(lines, width, alpha) {
+  function outlinePrimitive(lines, width, alpha, css) {
     return new Cesium.Primitive({
       geometryInstances: lines.map((line) => new Cesium.GeometryInstance({
         geometry: new Cesium.PolylineGeometry({
@@ -745,7 +746,7 @@
         }),
       })),
       appearance: new Cesium.PolylineMaterialAppearance({
-        material: outlineMaterial(alpha),
+        material: outlineMaterial(alpha, css),
         translucent: true,
         renderState: { depthTest: { enabled: false }, depthMask: false, blending: Cesium.BlendingState.ALPHA_BLEND },
       }),
@@ -756,7 +757,7 @@
   // side of the Earth can be switched off each frame (the shader test alone isn't
   // reliable on every phone GPU).
   const OUTLINE_BIN = 20; // degrees
-  function outlineLayer(lines, width, alpha) {
+  function outlineLayer(lines, width, alpha, css) {
     const bins = new Map();
     for (const line of lines) {
       for (let i = 0; i < line.length - 1; i += 15) {
@@ -772,7 +773,7 @@
       const pts = pieces.flat().map(([lon, lat]) => Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(lon, lat, 0), new Cesium.Cartesian3()));
       const centre = Cesium.Cartesian3.normalize(pts.reduce((acc, v) => Cesium.Cartesian3.add(acc, v, acc), new Cesium.Cartesian3()), new Cesium.Cartesian3());
       const radius = Math.max(...pts.map((v) => Math.acos(Math.min(1, Cesium.Cartesian3.dot(v, centre)))));
-      const prim = layer.add(outlinePrimitive(pieces, width, alpha));
+      const prim = layer.add(outlinePrimitive(pieces, width, alpha, css));
       prim.cap = { centre, radius };
     }
     return layer;
@@ -797,13 +798,25 @@
   });
   async function loadOutlines() {
     const data = await fetch("data/outlines_today.json").then((r) => r.json());
-    // One colour for the whole overlay: coastlines bold, land borders thinner and fainter
+    // One colour for the whole overlay: coastlines bold, land borders thinner
     outlinePrim = scene.primitives.add(new Cesium.PrimitiveCollection());
-    outlinePrim.add(outlineLayer(data.borders, 1.0, 0.6));
-    outlinePrim.add(outlineLayer(data.coast, 1.8, 0.9));
+    const thin = smallScreen ? 0.7 : 1; // the globe is small on phones
+    outlinePrim.add(outlineLayer(data.borders, 1.5 * thin, 0.95));
+    outlinePrim.add(outlineLayer(data.coast, 2.4 * thin, 1.0));
     scene.requestRender();
   }
+  const todayMapBtn = $("today-map-btn"), todayBanner = $("today-banner");
+  todayMapBtn.addEventListener("click", () => { outlineToggle.checked = !outlineToggle.checked; updateOutlines(); saveStateSoon(); });
+  function updateTodayBanner() {
+    todayMapBtn.setAttribute("aria-pressed", String(outlineToggle.checked));
+    todayBanner.hidden = !outlineToggle.checked || !!ground;
+    $("today-banner-what").textContent = scale === "near" ? "Yellow lines = today's coastlines" : "Yellow lines = today's countries";
+    const when = whenText(time);
+    $("today-banner-past").textContent = scale === "near" && Math.abs(seaLevelAt(time)) < 10 ? "Hidden for now: the sea is at today's level, so they'd sit on the map's own coast."
+      : when === "today" ? "The map underneath is also today, so they match." : `The land and sea underneath are the world ${when}.`;
+  }
   function updateOutlines() {
+    updateTodayBanner();
     // On the ±50,000-year scale only the coastlines are drawn, and only while the sea is
     // more than 10 m from today's level; otherwise they'd sit exactly on the map's own.
     const sameCoast = scale === "near" && Math.abs(seaLevelAt(time)) < 10;
@@ -1888,7 +1901,7 @@
     if (exaggeration !== 20) q.set("x", String(exaggeration));
     if (!ui.borders.checked) q.set("nb", "1");
     if (!ui.boundaries.checked) q.set("np", "1");
-    if (!$("toggle-magnetic").checked) q.set("nm", "1");
+    if ($("toggle-magnetic").checked) q.set("ml", "1"); // field lines are off unless asked for
     if (!$("toggle-magpoles").checked) q.set("nmp", "1");
     if ($("toggle-truepoles").checked) q.set("tp", "1");
     if (outlineToggle.checked) q.set("oc", "1");
@@ -1917,7 +1930,7 @@
     const x = Number(q.get("x"));
     if (x >= 1 && x <= 40) { exaggeration = x; ui.relief.value = String(x); ui.reliefValue.textContent = `${x}×`; }
     if (q.get("nb")) ui.borders.checked = false;
-    if (q.get("nm")) $("toggle-magnetic").checked = false;
+    if (q.get("ml")) $("toggle-magnetic").checked = true;
     if (q.get("nmp")) $("toggle-magpoles").checked = false;
     if (q.get("tp")) $("toggle-truepoles").checked = true;
     if (q.get("oc")) outlineToggle.checked = true;

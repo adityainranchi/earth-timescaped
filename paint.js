@@ -25,28 +25,57 @@
     return (mode === "crust" && !isCrust(v)) || (mode === "ocean" && v >= 0);
   }
 
-  // Colour + hill shade at grid resolution
-  function baseImage(elev, T, mode, seaLevel) {
-    const sl = seaLevel || 0;
+  // Elevation resampled `up` times finer with bilinear interpolation, so coastlines follow
+  // the smooth sea-level contour instead of the 0.5° cells' staircase.
+  function upsample(elev, w, h, up) {
+    const W = w * up, H = h * up, out = new Float32Array(W * H);
+    for (let Y = 0; Y < H; Y++) {
+      const gy = Math.min(h - 1, Math.max(0, (Y + 0.5) / up - 0.5));
+      const y0 = Math.floor(gy), y1 = Math.min(h - 1, y0 + 1), fy = gy - y0;
+      for (let X = 0; X < W; X++) {
+        const gx = Math.min(w - 1, Math.max(0, (X + 0.5) / up - 0.5));
+        const x0 = Math.floor(gx), x1 = Math.min(w - 1, x0 + 1), fx = gx - x0;
+        const a = elev[y0 * w + x0], b = elev[y0 * w + x1], c = elev[y1 * w + x0], d = elev[y1 * w + x1];
+        out[Y * W + X] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+      }
+    }
+    return out;
+  }
+
+  // Slope terms for hill shading on the elevation grid itself (later smoothed when resampled)
+  function slopes(elev, T) {
     const { width: w, height: h } = T;
-    const img = new ImageData(w, h);
+    const out = new Float32Array(w * h);
     for (let y = 0; y < h; y++) {
       const lat = T.north - y * T.resolutionDegrees;
       const kx = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
       for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        const v = elev[i] - sl; // height above the sea level of the time
-        const removed = isRemoved(mode, v);
-        const c = removed ? MANTLE_RGB : v < 0 ? ramp(OCEAN_STOPS, v) : ramp(LAND_STOPS, v);
         const xl = elev[y * w + Math.max(0, x - 1)], xr = elev[y * w + Math.min(w - 1, x + 1)];
         const yu = elev[Math.max(0, y - 1) * w + x], yd = elev[Math.min(h - 1, y + 1) * w + x];
-        const dzdx = (xr - xl) / (2 * kx), dzdy = (yd - yu) / 2;
-        const shade = removed ? 1 : Math.max(0.55, Math.min(1.35, 1 + (-dzdx - dzdy) * (v < 0 ? 0.00025 : 0.0007)));
-        img.data[i * 4] = Math.min(255, c[0] * shade);
-        img.data[i * 4 + 1] = Math.min(255, c[1] * shade);
-        img.data[i * 4 + 2] = Math.min(255, c[2] * shade);
-        img.data[i * 4 + 3] = 255;
+        out[y * w + x] = -(xr - xl) / (2 * kx) - (yd - yu) / 2;
       }
+    }
+    return out;
+  }
+
+  // Colour + hill shade, `up` times finer than the elevation grid: heights and slopes are
+  // interpolated, so coastlines follow the smooth sea-level contour, not the cells' staircase.
+  function baseImage(elevIn, Tin, mode, seaLevel, up = 1) {
+    const sl = seaLevel || 0;
+    const slope0 = slopes(elevIn, Tin);
+    const elev = up > 1 ? upsample(elevIn, Tin.width, Tin.height, up) : elevIn;
+    const slope = up > 1 ? upsample(slope0, Tin.width, Tin.height, up) : slope0;
+    const w = Tin.width * up, h = Tin.height * up;
+    const img = new ImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const v = elev[i] - sl; // height above the sea level of the time
+      const removed = isRemoved(mode, v);
+      const c = removed ? MANTLE_RGB : v < 0 ? ramp(OCEAN_STOPS, v) : ramp(LAND_STOPS, v);
+      const shade = removed ? 1 : Math.max(0.55, Math.min(1.35, 1 + slope[i] * (v < 0 ? 0.00025 : 0.0007)));
+      img.data[i * 4] = Math.min(255, c[0] * shade);
+      img.data[i * 4 + 1] = Math.min(255, c[1] * shade);
+      img.data[i * 4 + 2] = Math.min(255, c[2] * shade);
+      img.data[i * 4 + 3] = 255;
     }
     return img;
   }
@@ -70,9 +99,10 @@
   /** Paint the static layer. makeCanvas(w, h) returns a canvas (Offscreen or DOM). */
   function paintStatic(opts, makeCanvas) {
     const { elev, countries, boundaries, T, mode, borders, showBoundaries, texW, seaLevel } = opts;
+    const up = opts.up || 1;
     const texH = texW / 2;
-    const small = makeCanvas(T.width, T.height);
-    small.getContext("2d").putImageData(baseImage(elev, T, mode, seaLevel), 0, 0);
+    const small = makeCanvas(T.width * up, T.height * up);
+    small.getContext("2d").putImageData(baseImage(elev, T, mode, seaLevel, up), 0, 0);
     const canvas = makeCanvas(texW, texH);
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = true;

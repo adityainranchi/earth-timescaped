@@ -266,3 +266,19 @@ body.recording #corner-tools, body.recording .card, body.recording #info { visib
   #corner-tools { bottom: calc(var(--tl-h, 150px) + 14px); }
   .card, #home-card, #tour, #info { bottom: calc(var(--tl-h, 150px) + 62px); }
 }
+
+/* "Today's map" overlay: on-screen switch and a banner that says what the yellow lines are */
+#corner-tools .pill[aria-pressed="true"] { background: #ffe600; color: #1a1300; border-color: #ffe600; font-weight: 700; }
+#today-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 10px;
+  background: rgba(14, 18, 26, 0.9); border: 2px solid #ffe600; border-radius: 22px; padding: 8px 16px; font-size: 14px; max-width: min(560px, calc(100% - 700px)); min-width: 300px; }
+#today-banner[hidden] { display: none; }
+#today-banner .swatch { flex: none; width: 26px; height: 5px; border-radius: 3px; background: #ffe600; box-shadow: 0 0 0 1.5px #1a1300; }
+#today-banner b { color: #ffe600; }
+#today-banner-past { color: var(--muted); }
+body.ground-mode #today-banner { display: none; }
+@media (max-width: 1100px) { #today-banner { top: auto; bottom: calc(var(--tl-h, 150px) + 62px); max-width: calc(100% - 32px); } }
+@media (max-width: 720px) {
+  #today-banner { top: 112px; bottom: auto; left: 8px; right: 8px; transform: none; max-width: none; min-width: 0; font-size: 12px; padding: 6px 12px; }
+  #today-banner-past { display: none; }
+  #corner-tools .pill { padding: 8px 10px; }
+}
