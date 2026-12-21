@@ -110,9 +110,13 @@
       <span>Spin</span>
       <button id="spin-right" aria-pressed="false" title="Spin the globe to the right">▶</button>
     </div>
-    <button id="about-btn" class="panel">About<span class="long"> &amp; sources</span></button>
-    <button id="share-btn" class="panel">Copy link</button>
-    <button id="save-btn" class="panel">Save image</button>
+    <button id="menu-btn" class="panel round" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Share, save image, about">⋯</button>
+  </div>
+  <div id="menu" class="panel" role="menu" hidden>
+    <button role="menuitem" id="share-btn"><span class="ico">🔗</span>Share link</button>
+    <button role="menuitem" id="save-btn"><span class="ico">🖼</span>Save image</button>
+    <button role="menuitem" id="about-btn"><span class="ico">ⓘ</span>About &amp; sources</button>
+    <p class="menu-tip" id="menu-tip">Tip: right-click the globe for this menu</p>
   </div>
   <dialog id="about">
     <h2>About this map</h2>

@@ -1803,6 +1803,7 @@
     return r > 0 ? `${r} million years ago` : `${-r} million years from now`;
   }
   new Cesium.ScreenSpaceEventHandler(scene.canvas).setInputAction((click) => {
+    if (suppressClick) { suppressClick = false; return; } // that was a long-press for the menu
     if (!shown || !scene.pickPositionSupported) return;
     const picked = scene.pick(click.position);
     const id = picked && typeof picked.id === "string" ? picked.id : "";
@@ -1938,8 +1939,58 @@
     return q.has("t") && Number.isFinite(t) ? t : 0;
   }
 
+  // ---------- Menu: ⋯ button, right-click or long-press on the globe ----------
+  const menu = $("menu"), menuBtn = $("menu-btn");
+  const touchDevice = matchMedia("(pointer: coarse)").matches;
+  $("menu-tip").textContent = touchDevice ? "Tip: press and hold the globe for this menu" : "Tip: right-click the globe for this menu";
+  let suppressClick = false;
+  function openMenu(x, y) {
+    menu.hidden = false;
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`;
+    menuBtn.setAttribute("aria-expanded", "true");
+    menu.querySelector("button").focus({ preventScroll: true });
+  }
+  function closeMenu() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menuBtn.setAttribute("aria-expanded", "false");
+  }
+  menuBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!menu.hidden) { closeMenu(); return; }
+    const r = menuBtn.getBoundingClientRect();
+    menu.hidden = false;
+    openMenu(r.left, r.top - menu.offsetHeight - 6);
+  });
+  menu.addEventListener("click", (e) => { if (e.target.closest("button")) closeMenu(); });
+  document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target) && e.target !== menuBtn) closeMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  scene.canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!ground) openMenu(e.clientX, e.clientY); });
+  // Long-press: hold still for half a second
+  let pressTimer = null, pressAt = null;
+  scene.canvas.addEventListener("pointerdown", (e) => {
+    suppressClick = false;
+    if (e.pointerType === "mouse" || ground) return;
+    pressAt = [e.clientX, e.clientY];
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      suppressClick = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      openMenu(pressAt[0], pressAt[1]);
+    }, 550);
+  });
+  scene.canvas.addEventListener("pointermove", (e) => {
+    if (pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 10) { clearTimeout(pressTimer); pressAt = null; }
+  });
+  for (const ev of ["pointerup", "pointercancel"]) scene.canvas.addEventListener(ev, () => { clearTimeout(pressTimer); pressAt = null; });
+
   $("share-btn").addEventListener("click", async () => {
     saveState();
+    if (navigator.share && touchDevice) {
+      try { await navigator.share({ title: "Earth Timescaped", url: location.href }); return; } catch (e) { if (e.name === "AbortError") return; }
+    }
     try {
       await navigator.clipboard.writeText(location.href);
       toast("Link copied. It opens at this time, view and countries.");
