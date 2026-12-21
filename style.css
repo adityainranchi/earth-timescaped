@@ -284,3 +284,4 @@ body.ground-mode #today-banner { display: none; }
 }
 
 @media (max-width: 720px) { #controls { top: calc(var(--title-h, 96px) + 16px); max-height: calc(100% - var(--title-h, 96px) - var(--tl-h, 150px) - 40px); } }
+body.ground-mode .card, body.ground-mode #home-label, body.ground-mode #tour-list, body.ground-mode #menu { display: none !important; }
