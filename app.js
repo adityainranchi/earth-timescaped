@@ -28,6 +28,7 @@
     infoBox: false,
     selectionIndicator: false,
     terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+    skyBox: false, // our own star field replaces it (and its six images needn't download)
   });
   const scene = viewer.scene;
   window.__viewer = viewer;
@@ -85,11 +86,20 @@
     legend: $("boundary-legend"), tracks: $("toggle-tracks"), relief: $("relief"), reliefValue: $("relief-value"),
   };
 
-  const [manifest, countryIndex, tracks] = await Promise.all([
+  const [manifest, countryIndex] = await Promise.all([
     fetch("data/manifest.json").then((r) => r.json()),
     fetch("data/countries_index.json").then((r) => r.json()),
-    fetch("data/tracks.json").then((r) => r.json()),
   ]);
+  // Country paths through time are only needed once a country is picked.
+  let tracks = {}, tracksLoad = null;
+  function ensureTracks() {
+    if (tracksLoad || !selected.size) return;
+    tracksLoad = fetch("data/tracks.json").then((r) => r.json()).then((j) => {
+      tracks = j;
+      drawTracks(); updateTrackMarkers(); updateStats();
+      scene.requestRender();
+    }, (e) => { console.error(e); tracksLoad = null; });
+  }
   const T = manifest.terrain;
   const M = manifest.motion;
   const steps = manifest.steps.slice().sort((a, b) => b.time - a.time); // 100 Ma … 0 … future
@@ -534,6 +544,7 @@
     const color = mode === "both" ? "#1f4f8c" : mode === "crust" ? "#4a1608" : "#1f4f8c";
     backdrop = scene.primitives.add(new Cesium.Primitive({
       geometryInstances: new Cesium.GeometryInstance({
+        id: "newfloor",
         geometry: new Cesium.EllipsoidGeometry({
           radii: new Cesium.Cartesian3(r.x + depth, r.y + depth, r.z + depth),
           vertexFormat: Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
@@ -635,6 +646,9 @@
     ui.label.innerHTML = describe(time);
     updateEvent(time);
     saveStateSoon();
+    // The click popup describes one moment; close it once the time moves on.
+    const popup = document.getElementById("info");
+    if (!popup.hidden && popup.dataset.t && Math.abs(Number(popup.dataset.t) - time) > 1e-6) popup.hidden = true;
     const index = nearestStepIndex(time);
     const step = steps[index];
     // Keep moving whatever is on screen right away; it stays correct, just from a farther keyframe.
@@ -1053,13 +1067,26 @@
   scene.postRender.addEventListener(() => {
     if (!poleItems.length) return;
     const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, viewer.camera.positionWC);
-    for (const { position, el } of poleItems) {
+    // Pole names first, then year badges; a badge that would overlap a placed label is hidden.
+    const placed = [];
+    const order = poleItems.filter((p) => !p.el.classList.contains("yr")).concat(poleItems.filter((p) => p.el.classList.contains("yr")));
+    for (const { position, el } of order) {
       const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, position, scratch);
-      const visible = win && occluder.isPointVisible(position);
+      let visible = win && occluder.isPointVisible(position);
+      if (visible) {
+        const box = { x: win.x + 10, y: win.y - 12, w: 8 + 7.5 * el.textContent.length, h: 22 };
+        if (placed.some((b) => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h)) visible = false;
+        else placed.push(box);
+      }
       el.style.display = visible ? "block" : "none";
       if (visible) el.style.transform = `translate(${win.x + 10}px, ${win.y - 12}px)`;
     }
   });
+  // Long explanations show two lines; click to read the rest.
+  for (const el of document.querySelectorAll(".mag-status")) {
+    el.title = "Click to read more";
+    el.addEventListener("click", () => { el.classList.add("open"); el.title = ""; });
+  }
   for (const el of [magToggle, magPoleToggle, truePoleToggle]) el.addEventListener("change", () => { updateMagnetic(true); saveStateSoon(); });
 
 
@@ -1067,7 +1094,7 @@
   // Real bright stars around the globe, turned to where they are in the sky right now (Earth's
   // rotation from the clock), and tilted with Earth's spin axis in deep time.
   const skyToggle = $("toggle-sky"), skyStatus = $("sky-status");
-  scene.skyBox.show = false;
+  if (scene.skyBox) scene.skyBox.show = false;
   const SKY_R = 2.0e8; // drawn this far from the camera, moved with it so there's no parallax
   const skyPoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
   const skyLines = scene.primitives.add(new Cesium.PolylineCollection());
@@ -1593,6 +1620,7 @@
   // ---------- Country selection ----------
   function selectionChanged() {
     selectionVersion++;
+    ensureTracks();
     renderSelected();
     refresh();
   }
@@ -1713,7 +1741,13 @@
     if (!shown || !scene.pickPositionSupported) return;
     const picked = scene.pick(click.position);
     const id = picked && typeof picked.id === "string" ? picked.id : "";
-    if (!id.startsWith("crust|") && id !== "seam") { info.hidden = true; return; }
+    if (!id.startsWith("crust|") && id !== "seam" && id !== "newfloor") { info.hidden = true; return; }
+    info.dataset.t = String(time);
+    if (id === "newfloor") {
+      infoBody.innerHTML = `<h3>New sea floor</h3><p class="muted">${whenText(time)[0].toUpperCase() + whenText(time).slice(1)}</p><p>Two plates are pulling apart here, and hot rock from the mantle rises into the gap to make new ocean floor.</p>`;
+      info.hidden = false;
+      return;
+    }
     const pos = scene.pickPosition(click.position);
     if (!pos) return;
     const deg = Cesium.Math.toDegrees;
@@ -1730,7 +1764,12 @@
     const keyC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(inv, pos, new Cesium.Cartesian3()));
     const toToday = Cesium.Matrix4.inverseTransformation(plateMatrix(shown.rot, pi, time, null, new Cesium.Matrix4()), new Cesium.Matrix4());
     const todayC = Cesium.Cartographic.fromCartesian(Cesium.Matrix4.multiplyByPoint(toToday, pos, new Cesium.Cartesian3()));
+    // Local plate 0 is crust that has no plate today: sea floor (or a sliver of plate)
+    // that has since sunk into the mantle, or in the future, sea floor not yet made.
+    const vanished = pi === 0;
+    const clickedAt = time;
     loadData(step).then((data) => {
+      if (time !== clickedAt) return; // the slider moved on while the data loaded
       const klon = deg(keyC.longitude), klat = deg(keyC.latitude);
       const e = elevAt(data, klon, klat) - seaLevelAt(time);
       const cid = countryAt(data, klon, klat);
@@ -1739,8 +1778,12 @@
       const ground = e < 0 ? `Sea floor, about ${fmt(Math.round(-e / 100) * 100)} m deep` : `Land, about ${fmt(Math.round(e / 100) * 100)} m above sea level`;
       const lat = deg(todayC.latitude), lon = deg(todayC.longitude);
       const where = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}`;
-      const title = name ? `Part of today's ${name}` : e < 0 ? "Ocean" : "Land";
-      const movedText = Math.abs(time) < 0.25 ? "" : time > 0
+      const title = name ? `Part of today's ${name}` : vanished ? (time > 0 ? "Lost crust" : "Future sea floor") : e < 0 ? "Ocean" : "Land";
+      const movedText = vanished
+        ? (time > 0
+          ? "<p>This crust no longer exists. It has since been pulled down into the mantle at a subduction zone, so it has no place on today's map.</p>"
+          : "<p>This sea floor doesn't exist yet. In this projection it forms between plates that are moving apart.</p>")
+        : Math.abs(time) < 0.25 ? "" : time > 0
         ? `<p>This crust has since moved <strong>${fmt(moved)} km</strong> to reach where it is today (${where}).</p>`
         : `<p>In this projection it will have moved <strong>${fmt(moved)} km</strong> from where it is today (${where}).</p>`;
       infoBody.innerHTML = `<h3>${title}</h3><p class="muted">${whenText(time)[0].toUpperCase() + whenText(time).slice(1)}</p><p>${ground}.</p>${movedText}`;
@@ -1748,7 +1791,7 @@
       stand.className = "action";
       stand.textContent = "Stand here and look at the sky";
       stand.addEventListener("click", () => enterGround(lat, lon));
-      infoBody.appendChild(stand);
+      if (!vanished) infoBody.appendChild(stand);
       if (cid) {
         const btn = document.createElement("button");
         btn.className = "action";
@@ -1913,6 +1956,7 @@
   let pendingGround = null;
   const startTime = loadState();
   updateOutlines();
+  ensureTracks();
   ui.slider.value = String(toPos(startTime));
   renderSelected();
   updateBackdrop();

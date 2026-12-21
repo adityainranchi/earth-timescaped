@@ -21,7 +21,7 @@
   <button id="panel-toggle" class="panel" aria-controls="controls" aria-expanded="false">☰ Layers &amp; countries</button>
   <aside class="panel" id="controls">
     <section>
-      <h2>Show</h2>
+      <h2>Map</h2>
       <div class="segmented" role="radiogroup" aria-label="Layers">
         <button data-mode="both" class="active" aria-pressed="true">Land + ocean</button>
         <button data-mode="crust" aria-pressed="false">Crust only</button>
@@ -38,13 +38,6 @@
         <li><span style="background:#4ea3ff"></span>Subduction trench</li>
         <li><span style="background:#7be08a"></span>Transform fault</li>
       </ul>
-      <label class="check"><input type="checkbox" id="toggle-magnetic" checked> Magnetic field lines</label>
-      <label class="check"><input type="checkbox" id="toggle-magpoles" checked> Magnetic north &amp; south</label>
-      <div id="mag-status" class="mag-status"></div>
-      <label class="check"><input type="checkbox" id="toggle-truepoles"> True north &amp; south</label>
-      <div id="true-status" class="mag-status"></div>
-      <label class="check"><input type="checkbox" id="toggle-sky" checked> Stars &amp; constellations</label>
-      <div id="sky-status" class="mag-status"></div>
     </section>
 
     <section>
@@ -56,6 +49,16 @@
       <ul id="selected-countries"></ul>
       <label class="check"><input type="checkbox" id="toggle-tracks" checked> Show path through time</label>
       <p class="hint" id="selected-hint">Pick one or more countries to highlight and trace them through time. Click anywhere on the globe to see what was there.</p>
+    </section>
+    <section>
+      <h2>Sky &amp; magnetism</h2>
+      <label class="check"><input type="checkbox" id="toggle-magnetic" checked> Magnetic field lines</label>
+      <label class="check"><input type="checkbox" id="toggle-magpoles" checked> Magnetic north &amp; south</label>
+      <div id="mag-status" class="mag-status"></div>
+      <label class="check"><input type="checkbox" id="toggle-truepoles"> True north &amp; south</label>
+      <div id="true-status" class="mag-status"></div>
+      <label class="check"><input type="checkbox" id="toggle-sky" checked> Stars &amp; constellations</label>
+      <div id="sky-status" class="mag-status"></div>
     </section>
   </aside>
 
