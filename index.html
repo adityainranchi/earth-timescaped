@@ -33,8 +33,8 @@
       <label class="check"><input type="checkbox" id="toggle-borders" checked> Country borders</label>
       <label class="check"><input type="checkbox" id="toggle-outlines"> Today's countries where they are now</label>
       <ul class="legend" id="outline-legend" hidden>
-        <li><span style="background:#ff4fd8"></span>Today's coastlines and borders (fixed, don't move)</li>
-        <li><span style="background:#2a2118;outline:1px solid #8a7a66"></span>Dark borders on the land (move with the plates)</li>
+        <li><span style="background:#ff4fd8"></span><em id="outline-legend-today">Today's coastlines and borders (fixed, don't move)</em></li>
+        <li id="outline-legend-map"><span style="background:#2a2118;outline:1px solid #8a7a66"></span>Dark borders on the land (move with the plates)</li>
       </ul>
       <label class="check"><input type="checkbox" id="toggle-boundaries" checked> Plate boundaries</label>
       <ul class="legend" id="boundary-legend">
@@ -105,7 +105,12 @@
   </div>
 
   <div id="corner-tools">
-    <button id="about-btn" class="panel">About &amp; sources</button>
+    <div class="panel spin" role="group" aria-label="Spin the globe">
+      <button id="spin-left" aria-pressed="false" title="Spin the globe to the left">◀</button>
+      <span>Spin</span>
+      <button id="spin-right" aria-pressed="false" title="Spin the globe to the right">▶</button>
+    </div>
+    <button id="about-btn" class="panel">About<span class="long"> &amp; sources</span></button>
     <button id="share-btn" class="panel">Copy link</button>
     <button id="save-btn" class="panel">Save image</button>
   </div>

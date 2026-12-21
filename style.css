@@ -170,3 +170,15 @@ body.ground-mode #title, body.ground-mode #corner-tools, body.ground-mode #pole-
   #ground { top: 56px; font-size: 12px; }
   #ground .ground-top .muted { display: none; }
 }
+
+/* Spin control */
+#corner-tools .spin { display: flex; align-items: center; gap: 4px; padding: 3px 4px; cursor: default; font-size: 12px; color: var(--muted); }
+#corner-tools .spin button { background: none; border: 1px solid transparent; color: var(--text); border-radius: 6px; width: 30px; height: 28px; font-size: 12px; cursor: pointer; }
+#corner-tools .spin button:hover { border-color: var(--accent); }
+#corner-tools .spin:hover { border-color: var(--border); }
+#corner-tools .spin button.active { background: var(--accent); color: #1a1408; }
+#outline-legend em { font-style: normal; }
+@media (max-width: 720px) {
+  #corner-tools .long { display: none; }
+  #corner-tools .spin button { width: 34px; height: 30px; }
+}

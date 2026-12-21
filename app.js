@@ -647,6 +647,7 @@
     updateEvent(time);
     saveStateSoon();
     // The click popup describes one moment; close it once the time moves on.
+    if (scale === "near" && outlineToggle.checked) updateOutlines();
     const popup = document.getElementById("info");
     if (!popup.hidden && popup.dataset.t && Math.abs(Number(popup.dataset.t) - time) > 1e-6) popup.hidden = true;
     const index = nearestStepIndex(time);
@@ -761,13 +762,28 @@
     poke();
   }
   function updateOutlines() {
-    const want = outlineToggle.checked && !ground;
+    // On the ±50,000-year scale only the coastlines are drawn, and only while the sea is
+    // more than 10 m from today's level; otherwise they'd sit exactly on the map's own.
+    const sameCoast = scale === "near" && Math.abs(seaLevelAt(time)) < 10;
+    const want = outlineToggle.checked && !ground && !sameCoast;
     document.getElementById("outline-legend").hidden = !outlineToggle.checked;
     if (want && !outlinePrim) {
       if (!outlineLoad) outlineLoad = loadOutlines().then(updateOutlines, (e) => { console.error(e); outlineLoad = null; });
       return;
     }
-    if (outlinePrim) outlinePrim.show = want;
+    if (outlinePrim) {
+      outlinePrim.show = want;
+      // On the ±50,000-year scale the plates barely move, so today's borders would sit
+      // right on the map's own; only the coastlines differ (sea level), so show just those.
+      outlinePrim.get(0).show = scale !== "near";
+    }
+    const near = scale === "near";
+    document.getElementById("outline-legend-today").textContent = sameCoast
+      ? "Today's coastlines: hidden while the sea is near today's level, as they match the map"
+      : near
+      ? "Today's coastlines (the sea was lower in ice ages)"
+      : "Today's coastlines and borders (fixed, don't move)";
+    document.getElementById("outline-legend-map").style.display = near ? "none" : "";
     scene.requestRender();
   }
   outlineToggle.addEventListener("change", () => { updateOutlines(); saveStateSoon(); });
@@ -1953,10 +1969,43 @@
     }
     drawTicks();
     drawEventMarks();
+    updateOutlines();
     if (magnetic) drawPolarityStrip();
     if (apply) { refresh(); saveStateSoon(); }
   }
   scaleButtons.forEach((b) => b.addEventListener("click", () => setScale(b.dataset.scale)));
+
+  // ---------- Spin the globe ----------
+  // Turns the globe steadily left or right about its axis until stopped. Pauses while a
+  // finger or mouse is on the globe so it doesn't fight a drag.
+  const SPIN_RATE = (2 * Math.PI) / 45; // one turn in 45 s
+  const spinLeft = $("spin-left"), spinRight = $("spin-right");
+  let spinDir = 0, spinLast = null, spinHeld = false;
+  function spinFrame(ts) {
+    if (!spinDir) { spinLast = null; return; }
+    if (spinLast !== null && !spinHeld && !ground) {
+      const dt = Math.min(0.1, (ts - spinLast) / 1000);
+      viewer.camera.rotate(Cesium.Cartesian3.UNIT_Z, spinDir * dt * SPIN_RATE); // right = the way Earth really turns
+      scene.requestRender();
+    }
+    spinLast = ts;
+    requestAnimationFrame(spinFrame);
+  }
+  function setSpin(dir) {
+    const start = !spinDir && dir;
+    spinDir = dir;
+    spinLeft.classList.toggle("active", dir === -1);
+    spinRight.classList.toggle("active", dir === 1);
+    spinLeft.setAttribute("aria-pressed", String(dir === -1));
+    spinRight.setAttribute("aria-pressed", String(dir === 1));
+    if (start) requestAnimationFrame(spinFrame);
+    if (!dir) saveStateSoon();
+  }
+  spinLeft.addEventListener("click", () => setSpin(spinDir === -1 ? 0 : -1));
+  spinRight.addEventListener("click", () => setSpin(spinDir === 1 ? 0 : 1));
+  scene.canvas.addEventListener("pointerdown", () => (spinHeld = true));
+  window.addEventListener("pointerup", () => (spinHeld = false));
+  window.addEventListener("pointercancel", () => (spinHeld = false));
 
   // ---------- About ----------
   $("about-btn").addEventListener("click", () => $("about").showModal());
