@@ -646,6 +646,7 @@
     if (Math.abs(toTime(Number(ui.slider.value)) - time) > (scale === "near" ? NEAR_STEP / 2 : 0.01)) ui.slider.value = String(toPos(time));
     ui.label.innerHTML = describe(time);
     updateEvent(time);
+    updateMiniTime();
     saveStateSoon();
     // The click popup describes one moment; close it once the time moves on.
     if (scale === "near" && outlineToggle.checked) updateOutlines();
@@ -1532,6 +1533,7 @@
     const ha = Math.atan2(Cesium.Cartesian3.dot(Cesium.Cartesian3.cross(su, ou, new Cesium.Cartesian3()), frame.axis), Cesium.Cartesian3.dot(su, ou));
     const lst = (((12 + Cesium.Math.toDegrees(ha) / 15) % 24) + 24) % 24;
     ground.lst = lst;
+    ground.sunAlt = sunAlt;
     // sky colour and star visibility from the Sun's height
     const night = sunAlt < -18 ? 1 : sunAlt > 0 ? 0 : -sunAlt / 18;
     scene.backgroundColor = Cesium.Color.lerp(Cesium.Color.fromCssColorString("#4f86c6"), Cesium.Color.BLACK, Math.pow(night, 0.6), new Cesium.Color());
@@ -1560,6 +1562,34 @@
       `The celestial ${lat >= 0 ? "north" : "south"} pole is ${Math.abs(lat).toFixed(0)}° up${lat >= 0 ? (time === 0 || scale === "near" ? " (Polaris is close to it)" : "") : ""}, so ${whenText(time) === "today" ? "you are" : `${whenText(time)} this spot was`} ${Math.abs(lat) < 0.5 ? "on the equator" : `at ${Math.abs(lat).toFixed(0)}°${lat >= 0 ? "N" : "S"}`}.`;
     scene.requestRender();
   }
+
+  // What the observer can see right now, for the Ask box: named stars and constellations
+  // above the horizon (and the terrain around it), with their height and compass direction.
+  function groundSkyReport() {
+    if (!ground || !ground.obs || !skyData) return null;
+    const { frame, eye, dip } = ground.obs;
+    const v = new Cesium.Cartesian3();
+    const look = (ra, dec, pmra, pmdec) => {
+      skyDir(ra, dec, pmra || 0, pmdec || 0, skyTau, v);
+      Cesium.Matrix3.multiplyByVector(skyRot, v, v);
+      const { alt, az } = altAz(frame, v);
+      const a = ((Math.round(Cesium.Math.toDegrees(az - ground.obs.azShift)) % 360) + 360) % 360;
+      const horizon = Math.max(ground.profile ? ground.profile[a] : -dip, -dip);
+      return { alt: Cesium.Math.toDegrees(alt), az: Cesium.Math.toDegrees(az), up: alt >= -dip, hidden: alt >= -dip && alt < horizon };
+    };
+    const stars = skyData.names.map(([ra, dec, mag, name, pmra, pmdec]) => ({ name, mag, ...look(ra, dec, pmra, pmdec) }));
+    const constellations = skyData.constellations.map(([, name, ra, dec, rank]) => ({ name, rank, ...look(ra, dec, 0, 0) }));
+    let up = 0, hidden = 0;
+    for (const [ra, dec, , , pmra, pmdec] of skyData.stars) { const s = look(ra, dec, pmra, pmdec); if (s.hidden) hidden++; else if (s.up) up++; }
+    let highest = -90;
+    if (ground.profile) for (let a = 0; a < 360; a++) highest = Math.max(highest, Cesium.Math.toDegrees(ground.profile[a]));
+    return {
+      eye, dip: Cesium.Math.toDegrees(dip), lst: ground.lst, sunAlt: ground.sunAlt,
+      poleAlt: Cesium.Math.toDegrees(altAz(frame, frame.axis).alt), highestHorizon: highest,
+      stars, constellations, up, hidden, todayLat: ground.todayLat, todayLon: ground.todayLon,
+    };
+  }
+  function groundMidnight() { $("ground-midnight").click(); }
 
   // Compass letters on the horizon, and star/constellation labels hidden by terrain
   scene.postRender.addEventListener(() => {
@@ -1830,6 +1860,7 @@
   }
   // Click anywhere: what was at this spot at this time?
   const info = $("info"), infoBody = $("info-body");
+  let lastSpot = null; // the last crust tapped (today's lat/lon), for "here" in the Ask box
   $("info-close").addEventListener("click", () => (info.hidden = true));
   function elevAt(data, lon, lat) {
     const x = Math.round((((lon + 180) % 360 + 360) % 360) / T.resolutionDegrees);
@@ -1888,6 +1919,7 @@
       const moved = distanceKm(deg(nowC.longitude), deg(nowC.latitude), deg(todayC.longitude), deg(todayC.latitude));
       const ground = e < 0 ? `Sea floor, about ${fmt(Math.round(-e / 100) * 100)} m deep` : `Land, about ${fmt(Math.round(e / 100) * 100)} m above sea level`;
       const lat = deg(todayC.latitude), lon = deg(todayC.longitude);
+      if (!vanished) lastSpot = { lat, lon, title: name ? `this spot in today's ${name}` : "the spot you tapped" };
       const where = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}`;
       const title = name ? `Part of today's ${name}` : vanished ? (time > 0 ? "Lost crust" : "Future sea floor") : e < 0 ? "Ocean" : "Land";
       const movedText = vanished
@@ -2091,6 +2123,96 @@
     const open = document.body.classList.toggle("panel-open");
     panelToggle.setAttribute("aria-expanded", String(open));
   });
+
+  function closePanel() {
+    document.body.classList.remove("panel-open");
+    panelToggle.setAttribute("aria-expanded", "false");
+  }
+
+  // ---------- Your own view: hide menus, pick which panels show, save views ----------
+  // "Clean view" hides every menu and panel, leaving the globe, a small time bar and one
+  // button to bring them back. "Customize view" picks panels one by one and keeps the choice
+  // on this device; saved views are share links kept in this browser.
+  const VIEW_PARTS = [
+    ["title", "Title and home search"], ["controls", "Layers & countries panel"], ["timeline", "Timeline"],
+    ["spin", "Spin buttons"], ["todaymap", "Today's map button"], ["tours", "Tours button"], ["ask", "Ask button"],
+  ];
+  const miniEl = $("mini-time"), miniLabel = $("mini-label"), miniDot = $("mini-dot");
+  let hiddenParts = new Set();
+  try { hiddenParts = new Set(JSON.parse(localStorage.getItem("et-hide") || "[]")); } catch (e) { /* private mode */ }
+  function applyParts() {
+    for (const [k] of VIEW_PARTS) document.body.classList.toggle(`hide-${k}`, hiddenParts.has(k));
+    updateMiniTime();
+  }
+  function updateMiniTime() {
+    if (!miniEl) return;
+    const b = document.body.classList;
+    const show = (b.contains("tour-mode") || b.contains("clean-view") || b.contains("hide-timeline")) && !b.contains("ground-mode");
+    miniEl.hidden = !show;
+    if (!show) return;
+    miniLabel.innerHTML = describe(time);
+    miniDot.style.left = `${(100 * Number(ui.slider.value)) / sliderMax()}%`;
+  }
+  function setCleanView(on) {
+    document.body.classList.toggle("clean-view", on);
+    if (on) { closePanel(); closeMenu(); info.hidden = true; }
+    updateMiniTime();
+    scene.requestRender();
+  }
+  $("show-ui").addEventListener("click", () => setCleanView(false));
+  $("menu-clean").addEventListener("click", () => setCleanView(true));
+  $("hide-ui-btn").addEventListener("click", () => setCleanView(true));
+  document.addEventListener("keydown", (e) => {
+    if (/input|textarea|select/i.test(document.activeElement.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "h" || e.key === "H") setCleanView(!document.body.classList.contains("clean-view"));
+  });
+  // Customize dialog
+  const viewDlg = $("customize"), partsEl = $("view-parts"), savedEl = $("saved-views");
+  let savedViews = [];
+  try { savedViews = JSON.parse(localStorage.getItem("et-views") || "[]"); } catch (e) { /* private mode */ }
+  function storeViews() { try { localStorage.setItem("et-views", JSON.stringify(savedViews)); } catch (e) { /* ignore */ } }
+  function renderSavedViews() {
+    savedEl.innerHTML = "";
+    if (!savedViews.length) { savedEl.innerHTML = '<li class="muted">No saved views yet.</li>'; return; }
+    savedViews.forEach((v, i) => {
+      const li = document.createElement("li");
+      const go = document.createElement("button"); go.type = "button"; go.className = "view-open"; go.textContent = v.name;
+      go.addEventListener("click", () => { location.href = v.url; });
+      const del = document.createElement("button"); del.type = "button"; del.className = "view-del"; del.textContent = "✕"; del.setAttribute("aria-label", `Delete ${v.name}`);
+      del.addEventListener("click", () => { savedViews.splice(i, 1); storeViews(); renderSavedViews(); });
+      li.append(go, del);
+      savedEl.appendChild(li);
+    });
+  }
+  function openCustomize() {
+    closeMenu();
+    partsEl.innerHTML = "";
+    for (const [k, label] of VIEW_PARTS) {
+      const l = document.createElement("label"); l.className = "check";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !hiddenParts.has(k);
+      cb.addEventListener("change", () => {
+        if (cb.checked) hiddenParts.delete(k); else hiddenParts.add(k);
+        try { localStorage.setItem("et-hide", JSON.stringify([...hiddenParts])); } catch (e) { /* ignore */ }
+        applyParts();
+      });
+      l.append(cb, document.createTextNode(" " + label));
+      partsEl.appendChild(l);
+    }
+    $("view-name").value = "";
+    renderSavedViews();
+    viewDlg.showModal();
+  }
+  $("menu-customize").addEventListener("click", openCustomize);
+  $("view-save").addEventListener("click", () => {
+    saveState();
+    const name = $("view-name").value.trim() || `${whenText(time)[0].toUpperCase() + whenText(time).slice(1)}`;
+    savedViews.unshift({ name: name.slice(0, 60), url: location.href });
+    savedViews = savedViews.slice(0, 20);
+    storeViews(); renderSavedViews();
+    $("view-name").value = "";
+    toast("View saved on this device");
+  });
+  applyParts();
 
   // ---------- Timescale switch ----------
   const scaleButtons = document.querySelectorAll("#scale-switch button");
@@ -2445,6 +2567,9 @@
     },
   ];
   const tourEl = $("tour"), tourList = $("tour-list");
+  // Tours move slowly (the user asked for 5x slower than the first version): 11 s to glide
+  // between stops, then a long pause to read. Next ▶ skips ahead.
+  const TOUR_SLOW = 5, TOUR_MOVE = 2.2 * TOUR_SLOW;
   let tour = null; // { def, i, paused, timer }
   const tourPoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
   const pinEl = document.createElement("div");
@@ -2471,7 +2596,7 @@
     const t1 = stopTime(s);
     const place = placeOf(s.at[0], s.at[1]);
     const [lat, lon] = unitToDeg(movedUnit(place.plate, place.unit, t1));
-    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, s.h * 1000), duration: 2.2 });
+    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, s.h * 1000), duration: TOUR_MOVE });
     const myTour = tour;
     const arrive = () => {
       if (tour !== myTour) return;
@@ -2484,14 +2609,14 @@
       }
       scheduleNext();
     };
-    if (Math.abs(t1 - time) > 1e-6) { const j = animateTime(time, t1, 2.2, null, arrive); j.tour = true; }
-    else setTimeout(arrive, 2200);
+    if (Math.abs(t1 - time) > 1e-6) { const j = animateTime(time, t1, TOUR_MOVE, null, arrive); j.tour = true; }
+    else setTimeout(arrive, TOUR_MOVE * 1000);
   }
   function scheduleNext() {
     clearTimeout(tour.timer);
     if (tour.paused) return;
     const words = tour.def.stops[tour.i].text.split(" ").length;
-    tour.timer = setTimeout(() => { if (tour && tour.i < tour.def.stops.length - 1) { tour.i++; showStop(); } }, Math.max(6000, words * 320));
+    tour.timer = setTimeout(() => { if (tour && tour.i < tour.def.stops.length - 1) { tour.i++; showStop(); } }, TOUR_SLOW * Math.max(6000, words * 320));
   }
   async function startTour(id) {
     const def = TOURS.find((d) => d.id === id);
@@ -2505,6 +2630,7 @@
     hideCards(tourEl); info.hidden = true;
     tour = { def, i: 0, paused: false, timer: null };
     tourEl.hidden = false;
+    document.body.classList.add("tour-mode"); closePanel(); updateMiniTime();
     $("tour-pause").textContent = "❚❚";
     showStop();
     saveStateSoon();
@@ -2514,6 +2640,7 @@
     clearTimeout(tour.timer);
     tour = null; stopJourney(); clearPin();
     tourEl.hidden = true;
+    document.body.classList.remove("tour-mode"); updateMiniTime();
     saveStateSoon();
   }
   $("tour-exit").addEventListener("click", endTour);
@@ -2753,5 +2880,28 @@
   }
   maybeShowTodayCard(startedWithLink);
   window.__setTime = setTime;
+  // A small interface for the Ask box (chat.js), which works out answers from this data
+  window.EarthAPI = {
+    Cesium, viewer, scene, manifest, steps, countryIndex, countryName,
+    get time() { return time; }, get scale() { return scale; }, get ground() { return ground; },
+    get home() { return home && cityData ? { ...home, city: cityData.cities[home.index] } : null; },
+    get lastSpot() { return lastSpot; }, get magnetic() { return magnetic; }, get seaLevels() { return seaLevels; },
+    get cityData() { return cityData; },
+    NEAR_MAX, tMinDeep: T_NEW, tMaxDeep: T_OLD,
+    setScale, setTime, nearestStepIndex, loadData, elevAt, countryAt, whenText, describe,
+    loadCities, placeOf, movedUnit, unitToDeg, nearestCity, paleoLatitude, band, poleAt, dipPolesAt, polarityAt, chronAt,
+    enterGround, exitGround, groundSkyReport, groundMidnight, stopPlaying, stopJourney,
+    showStars() { if (!skyToggle.checked) { skyToggle.checked = true; updateSky(); saveStateSoon(); } },
+    showPoles() {
+      let changed = false;
+      if (!truePoleToggle.checked) { truePoleToggle.checked = true; changed = true; }
+      if (!magPoleToggle.checked) { magPoleToggle.checked = true; changed = true; }
+      if (changed) { updateMagnetic(true); saveStateSoon(); }
+    },
+    flyTo(lat, lon, km = 9000, seconds = 2) {
+      return new Promise((resolve) => viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, km * 1000), duration: seconds, complete: resolve, cancel: resolve }));
+    },
+  };
+  window.dispatchEvent(new Event("earth-ready"));
   window.__ready = true;
 })();

@@ -143,6 +143,7 @@
     <div class="ground-top">
       <strong>Standing on the ground</strong>
       <span class="muted">Drag to look around · scroll to zoom</span>
+      <button id="ground-ask" class="ask-open" title="Ask about this sky">💬 Ask</button>
       <button id="ground-exit">Back to globe</button>
     </div>
     <div id="ground-info"></div>
@@ -183,15 +184,42 @@
       <span>Spin</span>
       <button id="spin-right" aria-pressed="false" title="Spin the globe to the right">▶</button>
     </div>
+    <button id="ask-btn" class="panel pill ask-open" aria-controls="chat" title="Ask about any place and time">💬 Ask</button>
     <button id="today-map-btn" class="panel pill" aria-pressed="false" title="Draw today's countries on top of the past">🗺 Today's map</button>
     <button id="tours-btn" class="panel pill" aria-haspopup="menu" aria-controls="tour-list">🧭 Tours</button>
+    <button id="hide-ui-btn" class="panel round" title="Hide all menus (H)" aria-label="Hide all menus">⛶</button>
     <button id="menu-btn" class="panel round" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Share, save image, about">⋯</button>
   </div>
+  <button id="show-ui" class="panel">☰ Show menus</button>
+  <div id="mini-time" class="panel" hidden><span id="mini-label"></span><div class="mini-track"><i id="mini-dot"></i></div></div>
+  <dialog id="customize">
+    <h2>Customize your view</h2>
+    <p class="muted">Choose what stays on screen. This is kept on this device.</p>
+    <div id="view-parts"></div>
+    <h3>Saved views</h3>
+    <p class="muted">Save the current time, camera, layers and countries, and come back to them later.</p>
+    <div class="view-save-row"><input id="view-name" type="text" maxlength="60" placeholder="Name this view (optional)"><button id="view-save" type="button">Save this view</button></div>
+    <ul id="saved-views"></ul>
+    <form method="dialog"><button>Done</button></form>
+  </dialog>
+  <section id="chat" class="panel" role="dialog" aria-label="Ask about the Earth" hidden>
+    <header>
+      <strong>💬 Ask Earth Timescaped</strong>
+      <button id="chat-close" aria-label="Close">✕</button>
+    </header>
+    <div id="chat-log" aria-live="polite"></div>
+    <form id="chat-form" autocomplete="off">
+      <input id="chat-input" type="text" placeholder="e.g. Stars over Ranchi 66 million years ago" aria-label="Your question" enterkeyhint="send">
+      <button type="submit" aria-label="Send">➤</button>
+    </form>
+  </section>
   <div id="menu" class="panel" role="menu" hidden>
     <button role="menuitem" id="share-btn"><span class="ico">🔗</span>Share link</button>
     <button role="menuitem" id="save-btn"><span class="ico">🖼</span>Save image</button>
     <button role="menuitem" id="clip-btn"><span class="ico">🎬</span>Make a clip (video or GIF)</button>
     <button role="menuitem" id="menu-tours"><span class="ico">🧭</span>Guided tours</button>
+    <button role="menuitem" id="menu-clean"><span class="ico">⛶</span>Hide all menus <kbd>H</kbd></button>
+    <button role="menuitem" id="menu-customize"><span class="ico">⚙</span>Customize view &amp; saved views</button>
     <button role="menuitem" id="about-btn"><span class="ico">ⓘ</span>About &amp; sources</button>
     <p class="menu-tip" id="menu-tip">Tip: right-click the globe for this menu</p>
   </div>
@@ -239,6 +267,13 @@
       surrounding terrain to hide stars behind hills and mountains. The terrain grid is 1° (about 110 km), so distant ranges
       block the sky but nearby valley walls are smoothed out. The spot moves with its plate through time, so the stars you see
       change as it drifts to other latitudes. The Sun's position comes from the clock and the time-of-day control.</p>
+    <p><strong>Ask.</strong> The 💬 Ask box understands questions about a place and a time ("which stars would I see from Pune
+      66 million years ago?", "how far will Ranchi be from the North Pole in 20 million years?"). It runs entirely in your browser,
+      with no AI service: it picks out the place, time and question, moves the globe there and works the answer out from the same
+      data the globe draws. Global sea level before the ice ages is given as a rough range from published reconstructions
+      (Haq 2014; Miller et al. 2005), which differ by tens of metres.</p>
+    <p><strong>Your own view.</strong> Press <kbd>H</kbd> or choose "Hide all menus" to see only the globe, and "Customize view"
+      to choose which panels stay on screen and to save views you like on this device.</p>
     <p><strong>Future steps are a projection</strong>: each plate keeps moving the way it moved over the last
       10 million years. Real plates collide, bend and change direction, so treat these as one plausible scenario.
       <strong>Beyond +50 million years it is speculation</strong>, shown every 20 million years out to +250: continents
@@ -264,5 +299,6 @@
 
   <script src="paint.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="chat.js" defer></script>
 </body>
 </html>
