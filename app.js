@@ -720,8 +720,10 @@
         uniforms: { color: Cesium.Color.fromCssColorString(OUTLINE_COLOR).withAlpha(alpha) },
         source: `czm_material czm_getMaterial(czm_materialInput materialInput) {
           czm_material m = czm_getDefaultMaterial(materialInput);
-          vec3 p = -materialInput.positionToEyeEC;
-          vec3 o = (czm_view * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          // Work in thousands of km: phone GPUs may use 16-bit floats here, and the
+          // squares of distances in metres would overflow them (the far side then shows through).
+          highp vec3 p = -materialInput.positionToEyeEC * 1.0e-6;
+          highp vec3 o = (czm_view * vec4(0.0, 0.0, 0.0, 1.0)).xyz * 1.0e-6;
           if (dot(p - o, p) > 0.0) discard; // behind the Earth
           m.diffuse = color.rgb;
           m.alpha = color.a;
@@ -745,21 +747,59 @@
         translucent: true,
         renderState: { depthTest: { enabled: false }, depthMask: false, blending: Cesium.BlendingState.ALPHA_BLEND },
       }),
-      asynchronous: true,
+      asynchronous: false, // small groups, built when first in view
     });
   }
+  // The lines are cut into short pieces and grouped by area, so whole groups on the far
+  // side of the Earth can be switched off each frame (the shader test alone isn't
+  // reliable on every phone GPU).
+  const OUTLINE_BIN = 20; // degrees
+  function outlineLayer(lines, width, alpha) {
+    const bins = new Map();
+    for (const line of lines) {
+      for (let i = 0; i < line.length - 1; i += 15) {
+        const piece = line.slice(i, i + 16);
+        const [lon, lat] = piece[0];
+        const key = `${Math.floor((lon + 180) / OUTLINE_BIN)}|${Math.floor((lat + 90) / OUTLINE_BIN)}`;
+        if (!bins.has(key)) bins.set(key, []);
+        bins.get(key).push(piece);
+      }
+    }
+    const layer = new Cesium.PrimitiveCollection();
+    for (const pieces of bins.values()) {
+      const pts = pieces.flat().map(([lon, lat]) => Cesium.Cartesian3.normalize(Cesium.Cartesian3.fromDegrees(lon, lat, 0), new Cesium.Cartesian3()));
+      const centre = Cesium.Cartesian3.normalize(pts.reduce((acc, v) => Cesium.Cartesian3.add(acc, v, acc), new Cesium.Cartesian3()), new Cesium.Cartesian3());
+      const radius = Math.max(...pts.map((v) => Math.acos(Math.min(1, Cesium.Cartesian3.dot(v, centre)))));
+      const prim = layer.add(outlinePrimitive(pieces, width, alpha));
+      prim.cap = { centre, radius };
+    }
+    return layer;
+  }
+  const camUnit = new Cesium.Cartesian3();
+  scene.preRender.addEventListener(() => {
+    if (!outlinePrim || !outlinePrim.show) return;
+    const c = viewer.camera.positionWC;
+    const dist = Cesium.Cartesian3.magnitude(c);
+    if (!Number.isFinite(dist) || dist === 0) return;
+    Cesium.Cartesian3.divideByScalar(c, dist, camUnit);
+    // Points more than this angle from below the camera are beyond the horizon
+    const horizon = Math.acos(Math.min(1, 6378137 / dist)) + 0.02;
+    for (let l = 0; l < outlinePrim.length; l++) {
+      const layer = outlinePrim.get(l);
+      for (let i = 0; i < layer.length; i++) {
+        const prim = layer.get(i);
+        const angle = Math.acos(Math.max(-1, Math.min(1, Cesium.Cartesian3.dot(prim.cap.centre, camUnit))));
+        prim.show = angle - prim.cap.radius < horizon;
+      }
+    }
+  });
   async function loadOutlines() {
     const data = await fetch("data/outlines_today.json").then((r) => r.json());
     // One colour for the whole overlay: coastlines bold, land borders thinner and fainter
     outlinePrim = scene.primitives.add(new Cesium.PrimitiveCollection());
-    outlinePrim.add(outlinePrimitive(data.borders, 1.0, 0.6));
-    outlinePrim.add(outlinePrimitive(data.coast, 1.8, 0.9));
-    // Geometry is built in web workers; keep rendering until it is ready.
-    const poke = () => {
-      scene.requestRender();
-      if (![0, 1].every((i) => outlinePrim.get(i).ready)) setTimeout(poke, 100);
-    };
-    poke();
+    outlinePrim.add(outlineLayer(data.borders, 1.0, 0.6));
+    outlinePrim.add(outlineLayer(data.coast, 1.8, 0.9));
+    scene.requestRender();
   }
   function updateOutlines() {
     // On the ±50,000-year scale only the coastlines are drawn, and only while the sea is
