@@ -2556,17 +2556,31 @@
     journey = j;
     const start = performance.now();
     const height = Math.min(16000000, Math.max(8000000, viewer.camera.positionCartographic.height));
+    // Dragging the globe hands the camera back to the person (time keeps moving);
+    // zooming keeps following, at the new height.
+    if (follow) {
+      const canvas = viewer.scene.canvas;
+      let down = null;
+      const onDown = (e) => { down = [e.clientX, e.clientY]; };
+      const onMove = (e) => { if (down && e.buttons && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) j.free = true; };
+      const onUp = () => { down = null; };
+      canvas.addEventListener("pointerdown", onDown);
+      canvas.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      j.cleanup = () => { canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+    }
     const frame = (now) => {
-      if (j.stopped) return;
+      if (j.stopped) { if (j.cleanup) j.cleanup(); return; }
       const u = Math.min(1, (now - start) / (seconds * 1000));
       const t = bySlider ? toTime(toPos(from) + (toPos(to) - toPos(from)) * u) : from + (to - from) * ease(u);
       setTime(t);
-      if (follow) {
+      if (follow && !j.free) {
         const [lat, lon] = unitToDeg(follow(t));
-        viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, height) });
+        const h = Math.min(30000000, Math.max(1500000, viewer.camera.positionCartographic.height || height));
+        viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, h) });
       }
       if (u < 1) requestAnimationFrame(frame);
-      else { if (journey === j) journey = null; if (done) done(); }
+      else { if (j.cleanup) j.cleanup(); if (journey === j) journey = null; if (done) done(); }
     };
     requestAnimationFrame(frame);
     return j;
