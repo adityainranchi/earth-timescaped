@@ -906,23 +906,30 @@
   const sortedTrack = (cid) => (tracks[cid] ? tracks[cid].slice().sort((a, b) => b[0] - a[0]) : null);
 
   let markerLabels = [];
+  // Paths through time: one solid, high-contrast line per place (magenta stands out against the
+  // greens, yellows and blues of the map), with an arrowhead at the latest time.
+  const TRACK_COLORS = ["#ff2bd6", "#ff4040", "#b45cff", "#ffffff"];
+  const trackColor = (k) => Cesium.Color.fromCssColorString(TRACK_COLORS[k % TRACK_COLORS.length]);
+  function addArrowPath(collection, pos, color, width = 4.5) {
+    if (pos.length < 2) return;
+    collection.add({ positions: pos, width, material: Cesium.Material.fromType("PolylineOutline", { color, outlineColor: Cesium.Color.BLACK, outlineWidth: 1.5 }) });
+    // arrowhead: the last ~600 km of the path drawn with an arrow material
+    let k = pos.length - 1, d = 0;
+    while (k > 0 && d < 600000) { d += Cesium.Cartesian3.distance(pos[k], pos[k - 1]); k--; }
+    collection.add({ positions: pos.slice(k), width: 28, material: Cesium.Material.fromType("PolylineArrow", { color }) });
+  }
   function drawTracks() {
     trackLines.removeAll(); trackPoints.removeAll();
     labelLayer.innerHTML = ""; labelItems = []; markerLabels = [];
     if (ui.tracks.checked) {
-      for (const [cid, css] of selected) {
+      let n = 0;
+      for (const [cid] of selected) {
         const pts = sortedTrack(cid);
         if (!pts) continue;
-        const color = Cesium.Color.fromCssColorString(css);
+        const color = trackColor(n++);
         const pos = pts.map(([, lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat, trackLift()));
-        trackLines.add({
-          positions: pos,
-          width: 3,
-          material: Cesium.Material.fromType("PolylineOutline", { color, outlineColor: Cesium.Color.BLACK, outlineWidth: 1 }),
-        });
+        addArrowPath(trackLines, pos, color);
         pts.forEach(([t], i) => {
-          if (t % 10 !== 0) return;
-          trackPoints.add({ position: pos[i], pixelSize: 6, color, outlineColor: Cesium.Color.BLACK, outlineWidth: 1 });
           if (t === 100 || t === T_OLD || t === T_NEW) addLabel(pos[i], t >= 1000 ? "1 bn yrs" : t > 0 ? `${t} Ma` : `+${-t} Myr`, false);
         });
       }
@@ -955,11 +962,12 @@
     for (const item of markerLabels) { item.el.remove(); labelItems.splice(labelItems.indexOf(item), 1); }
     markerLabels = [];
     if (!ui.tracks.checked) return;
-    for (const [cid, css] of selected) {
+    let n = 0;
+    for (const [cid] of selected) {
       const pts = sortedTrack(cid);
       if (!pts) continue;
       const position = trackPosition(pts, time);
-      markerPoints.add({ position, pixelSize: 13, color: Cesium.Color.WHITE, outlineColor: Cesium.Color.fromCssColorString(css), outlineWidth: 4 });
+      markerPoints.add({ position, pixelSize: 13, color: Cesium.Color.WHITE, outlineColor: trackColor(n++), outlineWidth: 4 });
       markerLabels.push(addLabel(position, countryName[cid] || cid, true));
     }
   }
@@ -2382,7 +2390,7 @@
     if (!home || scale === "near") return;
     const pts = [];
     for (let k = 0; k <= 300; k++) { const t = tMax() + (tMin() - tMax()) * (k / 300); pts.push(homePosition(t)); }
-    homeLines.add({ positions: pts, width: 2.5, material: Cesium.Material.fromType("PolylineDash", { color: Cesium.Color.fromCssColorString("#f2b84b").withAlpha(0.85), dashLength: 12 }) });
+    addArrowPath(homeLines, pts, trackColor(0));
   }
   function updateHome() {
     if (!home || !cityData) return;
