@@ -264,13 +264,40 @@
         const e = [y / 1e6, text];
         if (Math.abs(e[0] - t) <= 0.0015 && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
       }
-      eventLabel.textContent = best ? best[1] : "";
+      setEventText(best ? best[1] : "");
       return;
     }
     const win = t > 540 ? 25 : t > 250 ? 10 : 3;
     for (const e of EVENTS) if (Math.abs(e[0] - t) <= win && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
-    eventLabel.textContent = best ? best[1] : "";
+    setEventText(best ? best[1] : "");
   }
+  // The timeline keeps a one-line event caption. When the slider settles on a new event, the
+  // whole text shows in a readable bubble above the timeline for a few seconds; tapping the
+  // caption (or its ⓘ) shows it again.
+  const eventBubble = $("event-bubble");
+  let eventText = "", bubbleTimer = null, settleTimer = null;
+  function showEventBubble() {
+    if (!eventText || ground || document.body.classList.contains("tour-mode") || document.body.classList.contains("clean-view")) return;
+    eventBubble.textContent = eventText;
+    eventBubble.hidden = false;
+    eventBubble.classList.remove("fade");
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => { eventBubble.classList.add("fade"); bubbleTimer = setTimeout(() => (eventBubble.hidden = true), 500); }, 5000);
+  }
+  function hideEventBubble() { clearTimeout(bubbleTimer); eventBubble.hidden = true; }
+  function setEventText(text) {
+    if (text === eventText) return;
+    eventText = text;
+    eventLabel.textContent = text;
+    eventLabel.classList.toggle("has-event", !!text);
+    clearTimeout(settleTimer);
+    if (!text) { hideEventBubble(); return; }
+    if (!eventBubble.hidden) eventBubble.textContent = text;
+    // only once the time stops moving (not while playing or dragging fast)
+    settleTimer = setTimeout(() => { if (eventText === text && !playing && !journey) showEventBubble(); }, 700);
+  }
+  eventLabel.addEventListener("click", () => (eventBubble.hidden ? showEventBubble() : hideEventBubble()));
+  eventBubble.addEventListener("click", hideEventBubble);
 
   const RADIUS_KM = 6371;
   function distanceKm(lon1, lat1, lon2, lat2) {
