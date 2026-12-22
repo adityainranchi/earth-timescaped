@@ -2405,6 +2405,12 @@
     const tail = t > 0 ? ` Since then it has travelled about <b>${fmt(Math.round(moved / 100) * 100)} km</b>.` : ` That's about ${fmt(Math.round(moved / 100) * 100)} km from where it is now.`;
     return `<h3>${c[0]}</h3><p class="muted">${[c[1], c[2]].filter(Boolean).join(", ")}</p><p>${head}${tail}</p>`;
   }
+  // One line for the card while the journey plays
+  function homeCompact(t) {
+    const c = cityData.cities[home.index];
+    const plat = paleoLatitude(movedUnit(home.plate, home.unit, t), t);
+    return `<p class="compact"><b>${c[0]}</b> · ${degText(plat)}, ${band(plat)}</p>`;
+  }
   const homePoints = scene.primitives.add(new Cesium.PointPrimitiveCollection());
   const homeLines = scene.primitives.add(new Cesium.PolylineCollection());
   const homeLabel = $("home-label"), homeCard = $("home-card"), homeText = $("home-text");
@@ -2427,7 +2433,7 @@
     homePoint.position = pos;
     const key = `${scale}|${exaggeration}`;
     if (key !== homeKey) { homeKey = key; drawHomePath(); }
-    if (!homeCard.hidden) homeText.innerHTML = homeSentence(time);
+    if (!homeCard.hidden) homeText.innerHTML = homeCard.classList.contains("playing") ? homeCompact(time) : homeSentence(time);
     scene.requestRender();
   }
   scene.postRender.addEventListener(() => {
@@ -2527,6 +2533,7 @@
     if (!journey) return;
     journey.stopped = true;
     journey = null;
+    homeCard.classList.remove("playing"); updateHome();
     if ($("home-play").textContent.includes("Pause")) $("home-play").textContent = "▶ Continue";
   }
   // Move time from `from` to `to` over `seconds`, optionally keeping a moving point in view.
@@ -2554,8 +2561,10 @@
     return j;
   }
   scene.canvas.addEventListener("pointerdown", () => { if (journey && !journey.tour) stopJourney(); });
-  // About 45 seconds from 250 Ma to today, at a steady pace along the timeline
-  const JOURNEY_FROM = 250, JOURNEY_SECONDS = 45;
+  // About 7½ minutes from 250 Ma to today, at a steady pace along the timeline (the user asked
+  // for it 10x slower than the first 45 s). While it plays the card shrinks to one line and
+  // today's countries are drawn on top, so you can see where the city was against today's map.
+  const JOURNEY_FROM = 250, JOURNEY_SECONDS = 450;
   $("home-play").addEventListener("click", () => {
     if (journey) { stopJourney(); $("home-play").textContent = "▶ Continue"; return; }
     if (scale === "near") setScale("deep");
@@ -2563,7 +2572,10 @@
     const from = resume ? time : JOURNEY_FROM;
     const seconds = JOURNEY_SECONDS * (toPos(0) - toPos(from)) / (toPos(0) - toPos(JOURNEY_FROM));
     $("home-play").textContent = "❚❚ Pause";
-    animateTime(from, 0, Math.max(2, seconds), (t) => movedUnit(home.plate, home.unit, t), () => { $("home-play").textContent = "↺ Play again"; }, true);
+    if (!outlineToggle.checked) { outlineToggle.checked = true; updateOutlines(); saveStateSoon(); flashBanner(); }
+    const j = animateTime(from, 0, Math.max(2, seconds), (t) => movedUnit(home.plate, home.unit, t), () => { homeCard.classList.remove("playing"); updateHome(); $("home-play").textContent = "↺ Play again"; }, true);
+    j.home = true;
+    homeCard.classList.add("playing"); updateHome();
   });
 
   // ---------- Guided tours ----------

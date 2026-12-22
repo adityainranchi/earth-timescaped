@@ -398,3 +398,11 @@ dialog#customize button { background: var(--accent); color: #1b1300; border: 0; 
 #event-bubble[hidden] { display: none; }
 #event-bubble.fade { opacity: 0; }
 body.ground-mode #event-bubble, body.tour-mode #event-bubble, body.clean-view #event-bubble, body.chat-open #event-bubble { display: none !important; }
+/* "Play the journey": the card shrinks to one line so the globe stays clear */
+#home-card.playing { width: auto; max-width: min(420px, calc(100% - 16px)); padding: 6px 8px 6px 12px; display: flex; align-items: center; gap: 10px; }
+#home-card.playing .card-close, #home-card.playing #home-stand, #home-card.playing #home-clip { display: none; }
+#home-card.playing #home-text { flex: 1; min-width: 0; }
+#home-card.playing .compact { margin: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#home-card.playing .card-actions { margin: 0; flex: none; }
+#home-card.playing #home-play { padding: 5px 10px; margin: 0; }
+@media (max-width: 720px) { #home-card.playing { left: 8px; right: auto; } }
