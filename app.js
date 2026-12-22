@@ -149,7 +149,9 @@
     ui.ticks.innerHTML = "";
     const list = scale === "near"
       ? [[0.04, "40,000 ya"], [0.02, "20,000 ya"], [0, "Now"], [-0.02, "+20,000"], [-0.04, "+40,000"]]
-      : [[1000, "1 bn yrs"], [540, "540 Ma"], [250, "250 Ma"], [100, "100 Ma"], [0, "Now"], [-100, "+100"], [-250, "+250"]];
+      : window.innerWidth <= 720
+        ? [[1000, "1 bn"], [540, "540 Ma"], [250, "250 Ma"], [100, "100 Ma"], [0, "Now"], [-250, "+250"]]
+        : [[1000, "1 bn yrs"], [540, "540 Ma"], [250, "250 Ma"], [100, "100 Ma"], [0, "Now"], [-100, "+100"], [-250, "+250"]];
     for (const [t, text] of list) {
       if (t > tMax() || t < tMin()) continue;
       const el = document.createElement("span");
@@ -807,10 +809,22 @@
     scene.requestRender();
   }
   const todayMapBtn = $("today-map-btn"), todayBanner = $("today-banner");
-  todayMapBtn.addEventListener("click", () => { outlineToggle.checked = !outlineToggle.checked; updateOutlines(); saveStateSoon(); });
+  todayMapBtn.addEventListener("click", () => { outlineToggle.checked = !outlineToggle.checked; updateOutlines(); saveStateSoon(); if (outlineToggle.checked) flashBanner(); });
+  // The banner explaining the yellow lines shows for 3 seconds when they're turned on, then fades
+  let bannerTimer = null, bannerOn = false;
+  function flashBanner() {
+    clearTimeout(bannerTimer);
+    bannerOn = true; todayBanner.classList.remove("fade");
+    updateTodayBanner();
+    bannerTimer = setTimeout(() => {
+      todayBanner.classList.add("fade");
+      bannerTimer = setTimeout(() => { bannerOn = false; todayBanner.classList.remove("fade"); updateTodayBanner(); }, 600);
+    }, 3000);
+  }
   function updateTodayBanner() {
     todayMapBtn.setAttribute("aria-pressed", String(outlineToggle.checked));
-    todayBanner.hidden = !outlineToggle.checked || !!ground;
+    todayBanner.hidden = !bannerOn || !outlineToggle.checked || !!ground;
+    todayMapBtn.querySelector(".state").textContent = outlineToggle.checked ? "On" : "";
     const same = scale === "near" && Math.abs(seaLevelAt(time)) < 10;
     $("today-banner-where").textContent = same ? "." : ", where they are now.";
     $("today-banner-what").textContent = same ? "Today's coastlines match the map right now" : scale === "near" ? "Yellow lines = today's coastlines" : "Yellow lines = today's countries";
@@ -844,7 +858,7 @@
     document.getElementById("outline-legend-map").style.display = near ? "none" : "";
     scene.requestRender();
   }
-  outlineToggle.addEventListener("change", () => { updateOutlines(); saveStateSoon(); });
+  outlineToggle.addEventListener("change", () => { updateOutlines(); saveStateSoon(); if (outlineToggle.checked) flashBanner(); });
 
   // ---------- Tracks (country paths through time) ----------
   const trackLines = scene.primitives.add(new Cesium.PolylineCollection());
@@ -2135,7 +2149,6 @@
   // on this device; saved views are share links kept in this browser.
   const VIEW_PARTS = [
     ["title", "Title and home search"], ["controls", "Layers & countries panel"], ["timeline", "Timeline"],
-    ["spin", "Spin buttons"], ["todaymap", "Today's map button"], ["tours", "Tours button"], ["ask", "Ask button"],
   ];
   const miniEl = $("mini-time"), miniLabel = $("mini-label"), miniDot = $("mini-dot");
   let hiddenParts = new Set();
@@ -2161,7 +2174,6 @@
   }
   $("show-ui").addEventListener("click", () => setCleanView(false));
   $("menu-clean").addEventListener("click", () => setCleanView(true));
-  $("hide-ui-btn").addEventListener("click", () => setCleanView(true));
   document.addEventListener("keydown", (e) => {
     if (/input|textarea|select/i.test(document.activeElement.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h" || e.key === "H") setCleanView(!document.body.classList.contains("clean-view"));
@@ -2275,7 +2287,7 @@
   const timelineEl = $("timeline");
   new ResizeObserver(() => document.body.style.setProperty("--tl-h", `${timelineEl.offsetHeight + 8}px`)).observe(timelineEl);
   new ResizeObserver(() => document.body.style.setProperty("--title-h", `${$("title").offsetHeight}px`)).observe($("title"));
-  if (window.innerWidth <= 720) $("home-search").placeholder = "Find your city…";
+  if (window.innerWidth <= 720) $("home-search").placeholder = "Your city…";
 
   // ---------- Where was my home? ----------
   // A city (or the user's own location) carried through time on its plate. cities.json has
@@ -2666,9 +2678,8 @@
     tourList.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - tourList.offsetWidth - 8))}px`;
     tourList.style.top = `${Math.max(8, r.top - tourList.offsetHeight - 6)}px`;
   }
-  $("tours-btn").addEventListener("click", (e) => { e.stopPropagation(); if (!tourList.hidden) { tourList.hidden = true; return; } openTourList($("tours-btn")); });
   $("menu-tours").addEventListener("click", () => setTimeout(() => openTourList($("menu-btn")), 0));
-  document.addEventListener("pointerdown", (e) => { if (!tourList.contains(e.target) && !e.target.closest("#tours-btn, #menu-tours")) tourList.hidden = true; });
+  document.addEventListener("pointerdown", (e) => { if (!tourList.contains(e.target) && !e.target.closest("#menu-tours")) tourList.hidden = true; });
 
   // ---------- Earth on this day ----------
   // One event from the timeline per calendar day, shown to first-time visitors (not on
@@ -2879,6 +2890,7 @@
     setHome(nearestCity(unit).index, { fly: !new URLSearchParams(location.search).get("v") });
   }
   maybeShowTodayCard(startedWithLink);
+  if (outlineToggle.checked) flashBanner();
   window.__setTime = setTime;
   // A small interface for the Ask box (chat.js), which works out answers from this data
   window.EarthAPI = {

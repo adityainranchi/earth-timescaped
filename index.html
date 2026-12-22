@@ -6,7 +6,7 @@
   <title>Earth Timescaped: a billion years of moving continents</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="cesium/Widgets/widgets.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261222">
   <meta name="description" content="A 3D globe of Earth's moving continents: slide through a billion years, find where your home was, stand on the ground and see the sky. Built on real plate-tectonic reconstructions.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Earth Timescaped: where was your home a billion years ago?">
@@ -179,16 +179,7 @@
   </div>
 
   <div id="corner-tools">
-    <div class="panel spin" role="group" aria-label="Spin the globe">
-      <button id="spin-left" aria-pressed="false" title="Spin the globe to the left">◀</button>
-      <span>Spin</span>
-      <button id="spin-right" aria-pressed="false" title="Spin the globe to the right">▶</button>
-    </div>
-    <button id="ask-btn" class="panel pill ask-open" aria-controls="chat" title="Ask about any place and time">💬 Ask</button>
-    <button id="today-map-btn" class="panel pill" aria-pressed="false" title="Draw today's countries on top of the past">🗺 Today's map</button>
-    <button id="tours-btn" class="panel pill" aria-haspopup="menu" aria-controls="tour-list">🧭 Tours</button>
-    <button id="hide-ui-btn" class="panel round" title="Hide all menus (H)" aria-label="Hide all menus">⛶</button>
-    <button id="menu-btn" class="panel round" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Share, save image, about">⋯</button>
+    <button id="menu-btn" class="panel round" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Spin, ask, today's map, tours, share and more">⋯</button>
   </div>
   <button id="show-ui" class="panel">☰ Show menus</button>
   <div id="mini-time" class="panel" hidden><span id="mini-label"></span><div class="mini-track"><i id="mini-dot"></i></div></div>
@@ -214,12 +205,17 @@
     </form>
   </section>
   <div id="menu" class="panel" role="menu" hidden>
-    <button role="menuitem" id="share-btn"><span class="ico">🔗</span>Share link</button>
-    <button role="menuitem" id="save-btn"><span class="ico">🖼</span>Save image</button>
-    <button role="menuitem" id="clip-btn"><span class="ico">🎬</span>Make a clip (video or GIF)</button>
+    <div class="menu-spin" role="group" aria-label="Spin the globe"><span class="ico">🌐</span>Spin
+      <button id="spin-left" aria-pressed="false" title="Spin the globe to the left">◀</button>
+      <button id="spin-right" aria-pressed="false" title="Spin the globe to the right">▶</button></div>
+    <button role="menuitem" id="ask-btn" class="ask-open"><span class="ico">💬</span>Ask a question</button>
+    <button role="menuitem" id="today-map-btn" aria-pressed="false"><span class="ico">🗺</span>Today's map on top<span class="state"></span></button>
     <button role="menuitem" id="menu-tours"><span class="ico">🧭</span>Guided tours</button>
     <button role="menuitem" id="menu-clean"><span class="ico">⛶</span>Hide all menus <kbd>H</kbd></button>
     <button role="menuitem" id="menu-customize"><span class="ico">⚙</span>Customize view &amp; saved views</button>
+    <button role="menuitem" id="share-btn"><span class="ico">🔗</span>Share link</button>
+    <button role="menuitem" id="save-btn"><span class="ico">🖼</span>Save image</button>
+    <button role="menuitem" id="clip-btn"><span class="ico">🎬</span>Make a clip (video or GIF)</button>
     <button role="menuitem" id="about-btn"><span class="ico">ⓘ</span>About &amp; sources</button>
     <p class="menu-tip" id="menu-tip">Tip: right-click the globe for this menu</p>
   </div>
@@ -297,8 +293,8 @@
     <form method="dialog"><button>Close</button></form>
   </dialog>
 
-  <script src="paint.js" defer></script>
-  <script src="app.js" defer></script>
-  <script src="chat.js" defer></script>
+  <script src="paint.js?v=20261222" defer></script>
+  <script src="app.js?v=20261222" defer></script>
+  <script src="chat.js?v=20261222" defer></script>
 </body>
 </html>
