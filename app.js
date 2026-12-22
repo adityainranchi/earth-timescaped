@@ -267,6 +267,7 @@
       setEventText(best ? best[1] : "");
       return;
     }
+    if (Math.abs(t) < 0.25) { setEventText(""); return; } // "Today" has no event of its own
     const win = t > 540 ? 25 : t > 250 ? 10 : 3;
     for (const e of EVENTS) if (Math.abs(e[0] - t) <= win && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
     setEventText(best ? best[1] : "");
@@ -275,7 +276,7 @@
   // whole text shows in a readable bubble above the timeline for a few seconds; tapping the
   // caption (or its ⓘ) shows it again.
   const eventBubble = $("event-bubble");
-  let eventText = "", bubbleTimer = null, settleTimer = null;
+  let eventText = "", bubbleTimer = null, settleTimer = null, bubbleArmed = false; // armed once the page has started
   function showEventBubble() {
     if (!eventText || ground || document.body.classList.contains("tour-mode") || document.body.classList.contains("clean-view")) return;
     eventBubble.textContent = eventText;
@@ -294,7 +295,7 @@
     if (!text) { hideEventBubble(); return; }
     if (!eventBubble.hidden) eventBubble.textContent = text;
     // only once the time stops moving (not while playing or dragging fast)
-    settleTimer = setTimeout(() => { if (eventText === text && !playing && !journey) showEventBubble(); }, 700);
+    settleTimer = setTimeout(() => { if (bubbleArmed && eventText === text && !playing && !journey) showEventBubble(); }, 700);
   }
   eventLabel.addEventListener("click", () => (eventBubble.hidden ? showEventBubble() : hideEventBubble()));
   eventBubble.addEventListener("click", hideEventBubble);
@@ -2013,7 +2014,7 @@
     if (!ui.borders.checked) q.set("nb", "1");
     if (!ui.boundaries.checked) q.set("np", "1");
     if ($("toggle-magnetic").checked) q.set("ml", "1"); // field lines are off unless asked for
-    if (!$("toggle-magpoles").checked) q.set("nmp", "1");
+    if ($("toggle-magpoles").checked) q.set("mp", "1");
     if ($("toggle-truepoles").checked) q.set("tp", "1");
     if (outlineToggle.checked) q.set("oc", "1");
     if (home) { const c = cityData.cities[home.index]; q.set("h", `${c[3]},${c[4]}`); }
@@ -2042,7 +2043,7 @@
     if (x >= 1 && x <= 40) { exaggeration = x; ui.relief.value = String(x); ui.reliefValue.textContent = `${x}×`; }
     if (q.get("nb")) ui.borders.checked = false;
     if (q.get("ml")) $("toggle-magnetic").checked = true;
-    if (q.get("nmp")) $("toggle-magpoles").checked = false;
+    if (q.get("mp")) $("toggle-magpoles").checked = true;
     if (q.get("tp")) $("toggle-truepoles").checked = true;
     if (q.get("oc")) outlineToggle.checked = true;
     const h = (q.get("h") || "").split(",").map(Number);
@@ -2450,6 +2451,7 @@
   function setHome(index, { fly = true } = {}) {
     const c = cityData.cities[index];
     home = { index, plate: c[6], unit: cityData.unit[index] };
+    document.body.classList.add("has-home");
     stopJourney();
     $("home-play").textContent = "▶ Play the journey";
     homeLabel.textContent = c[0];
@@ -2492,10 +2494,18 @@
     });
     homeResults.style.display = homeMatches.length ? "block" : "none";
   }
+  // Picking a city from the title starts its journey right away: the moment the site is for
   function chooseHome(i) {
     homeSearch.value = ""; homeMatches = []; renderHomeResults(); homeSearch.blur();
     setHome(i);
+    setTimeout(() => { if (home && home.index === i && !journey && !ground && !tour) $("home-play").click(); }, 1700);
   }
+  document.querySelectorAll("#hero-phone .hero-own").forEach((b) => b.addEventListener("click", () => homeSearch.focus()));
+  document.querySelectorAll(".quick button[data-city]").forEach((b) => b.addEventListener("click", async () => {
+    await loadCities();
+    const i = cityData.key.indexOf(fold(b.dataset.city));
+    if (i >= 0) chooseHome(i);
+  }));
   homeSearch.addEventListener("focus", () => loadCities());
   homeSearch.addEventListener("input", async () => {
     const q = fold(homeSearch.value.trim());
@@ -2754,10 +2764,11 @@
     if (!p.near && scale === "near") setScale("deep");
     animateTime(time, p.t, 3, null, null);
   });
+  // First visit: one clear thing to do (type your city). The daily card is for returning visitors.
   function maybeShowTodayCard(sharedLink) {
-    let seen = null;
-    try { seen = localStorage.getItem("et-today"); } catch {}
-    if (!sharedLink && seen !== String(dayIndex)) showTodayCard();
+    let seen = null, visited = null;
+    try { seen = localStorage.getItem("et-today"); visited = localStorage.getItem("et-visited"); localStorage.setItem("et-visited", "1"); } catch {}
+    if (!sharedLink && visited && seen !== String(dayIndex)) showTodayCard();
   }
 
   // ---------- Clips: GIF or MP4 of a stretch of time ----------
@@ -2938,6 +2949,7 @@
     setHome(nearestCity(unit).index, { fly: !new URLSearchParams(location.search).get("v") });
   }
   maybeShowTodayCard(startedWithLink);
+  setTimeout(() => (bubbleArmed = true), 1500);
   if (outlineToggle.checked) flashBanner();
   window.__setTime = setTime;
   // A small interface for the Ask box (chat.js), which works out answers from this data

@@ -6,7 +6,7 @@
   <title>Earth Timescaped: a billion years of moving continents</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="cesium/Widgets/widgets.css">
-  <link rel="stylesheet" href="style.css?v=20261222e">
+  <link rel="stylesheet" href="style.css?v=20261222f">
   <meta name="description" content="A 3D globe of Earth's moving continents: slide through a billion years, find where your home was, stand on the ground and see the sky. Built on real plate-tectonic reconstructions.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Earth Timescaped: where was your home a billion years ago?">
@@ -30,14 +30,17 @@
 
   <header class="panel" id="title">
     <h1>Earth Timescaped</h1>
-    <p class="hook">Slide through a billion years of Earth. See where your home was.</p>
+    <p class="hook">Where was your home when the dinosaurs lived? Type your city and watch it travel.</p>
     <div class="home-search">
-      <input id="home-search" type="search" placeholder="Where was my home? Type a city…" autocomplete="off" aria-label="Find a city">
+      <input id="home-search" type="search" placeholder="Type your city…" autocomplete="off" aria-label="Find a city">
       <button id="home-locate" title="Use my location (stays on this device)" aria-label="Use my location">📍</button>
       <ul id="home-results" role="listbox"></ul>
     </div>
+    <div class="quick" id="home-quick"><span>Try</span><button type="button" data-city="Mumbai">Mumbai</button><button type="button" data-city="London">London</button><button type="button" data-city="New York">New York</button></div>
   </header>
 
+  <div class="panel" id="hero-phone"><p>Where was your home when the dinosaurs lived?</p>
+    <div class="quick"><button type="button" data-city="Mumbai">Mumbai</button><button type="button" data-city="London">London</button><button type="button" data-city="New York">New York</button></div></div>
   <div class="panel card" id="today-card" hidden>
     <button class="card-close" id="today-close" aria-label="Close">✕</button>
     <div class="card-kicker">🌍 Earth on this day</div>
@@ -130,7 +133,7 @@
     <section>
       <h2>Sky &amp; magnetism</h2>
       <label class="check"><input type="checkbox" id="toggle-magnetic"> Magnetic field lines</label>
-      <label class="check"><input type="checkbox" id="toggle-magpoles" checked> Magnetic north &amp; south</label>
+      <label class="check"><input type="checkbox" id="toggle-magpoles"> Magnetic north &amp; south</label>
       <div id="mag-status" class="mag-status"></div>
       <label class="check"><input type="checkbox" id="toggle-truepoles"> True north &amp; south</label>
       <div id="true-status" class="mag-status"></div>
@@ -294,8 +297,8 @@
     <form method="dialog"><button>Close</button></form>
   </dialog>
 
-  <script src="paint.js?v=20261222e" defer></script>
-  <script src="app.js?v=20261222e" defer></script>
-  <script src="chat.js?v=20261222e" defer></script>
+  <script src="paint.js?v=20261222f" defer></script>
+  <script src="app.js?v=20261222f" defer></script>
+  <script src="chat.js?v=20261222f" defer></script>
 </body>
 </html>
