@@ -460,3 +460,6 @@ body.has-home .quick { display: none; }
   #event-bubble { bottom: calc(var(--tl-h, 110px) + 62px); font-size: 14px; }
   body.bubble-on #hero-phone { display: none; }
 }
+@media (min-width: 721px) {
+  .card { top: calc(var(--title-h, 150px) + 28px); width: 290px; max-height: calc(100% - var(--title-h, 150px) - var(--tl-h, 110px) - 60px); overflow: auto; }
+}
