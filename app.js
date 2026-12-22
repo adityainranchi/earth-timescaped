@@ -745,7 +745,7 @@
   // terrain (no depth test); the material drops the far side of the Earth itself.
   const outlineToggle = $("toggle-outlines");
   let outlinePrim = null, outlineLoad = null;
-  const OUTLINE_COLOR = "#ffe600"; // vivid yellow: stands out on both land and sea
+  const OUTLINE_COLOR = "#4b0a80"; // dark purple: contrasts with the green, tan and blue map
   function outlineMaterial(alpha, css = OUTLINE_COLOR) {
     return new Cesium.Material({
       translucent: true,
@@ -831,13 +831,14 @@
     // One colour for the whole overlay: coastlines bold, land borders thinner
     outlinePrim = scene.primitives.add(new Cesium.PrimitiveCollection());
     const thin = smallScreen ? 0.7 : 1; // the globe is small on phones
-    outlinePrim.add(outlineLayer(data.borders, 1.5 * thin, 0.95));
-    outlinePrim.add(outlineLayer(data.coast, 2.4 * thin, 1.0));
+    // (a light halo under the lines was tried: wide lines get spiky joins on this mesh)
+    outlinePrim.add(outlineLayer(data.borders, 2.0 * thin, 1.0));
+    outlinePrim.add(outlineLayer(data.coast, 3.0 * thin, 1.0));
     scene.requestRender();
   }
   const todayMapBtn = $("today-map-btn"), todayBanner = $("today-banner");
   todayMapBtn.addEventListener("click", () => { outlineToggle.checked = !outlineToggle.checked; updateOutlines(); saveStateSoon(); if (outlineToggle.checked) flashBanner(); });
-  // The banner explaining the yellow lines shows for 3 seconds when they're turned on, then fades
+  // The banner explaining the purple lines shows for 3 seconds when they're turned on, then fades
   let bannerTimer = null, bannerOn = false;
   function flashBanner() {
     clearTimeout(bannerTimer);
@@ -854,7 +855,7 @@
     todayMapBtn.querySelector(".state").textContent = outlineToggle.checked ? "On" : "";
     const same = scale === "near" && Math.abs(seaLevelAt(time)) < 10;
     $("today-banner-where").textContent = same ? "." : ", where they are now.";
-    $("today-banner-what").textContent = same ? "Today's coastlines match the map right now" : scale === "near" ? "Yellow lines = today's coastlines" : "Yellow lines = today's countries";
+    $("today-banner-what").textContent = same ? "Today's coastlines match the map right now" : scale === "near" ? "Purple lines = today's coastlines" : "Purple lines = today's countries";
     const when = whenText(time);
     $("today-banner-past").textContent = scale === "near" && Math.abs(seaLevelAt(time)) < 10 ? "Hidden for now: the sea is at today's level, so they'd sit on the map's own coast."
       : when === "today" ? "The map underneath is also today, so they match." : `The land and sea underneath are the world ${when}.`;

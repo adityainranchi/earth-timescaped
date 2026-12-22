@@ -267,13 +267,13 @@ body.recording #corner-tools, body.recording .card, body.recording #info { visib
   .card, #home-card, #tour, #info { bottom: calc(var(--tl-h, 150px) + 62px); }
 }
 
-/* "Today's map" overlay: on-screen switch and a banner that says what the yellow lines are */
-#corner-tools .pill[aria-pressed="true"] { background: #ffe600; color: #1a1300; border-color: #ffe600; font-weight: 700; }
+/* "Today's map" overlay: on-screen switch and a banner that says what the purple lines are */
+
 #today-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 10px;
-  background: rgba(14, 18, 26, 0.9); border: 2px solid #ffe600; border-radius: 22px; padding: 8px 16px; font-size: 14px; max-width: min(560px, calc(100% - 700px)); min-width: 300px; }
+  background: rgba(14, 18, 26, 0.9); border: 2px solid #b57bff; border-radius: 22px; padding: 8px 16px; font-size: 14px; max-width: min(560px, calc(100% - 700px)); min-width: 300px; }
 #today-banner[hidden] { display: none; }
-#today-banner .swatch { flex: none; width: 26px; height: 5px; border-radius: 3px; background: #ffe600; box-shadow: 0 0 0 1.5px #1a1300; }
-#today-banner b { color: #ffe600; }
+#today-banner .swatch { flex: none; width: 26px; height: 5px; border-radius: 3px; background: #4a0e78; box-shadow: 0 0 0 1.5px #b57bff; }
+#today-banner b { color: #d4b0ff; }
 #today-banner-past { color: var(--muted); }
 body.ground-mode #today-banner { display: none; }
 @media (max-width: 1100px) { #today-banner { top: auto; bottom: calc(var(--tl-h, 150px) + 62px); max-width: calc(100% - 32px); } }
@@ -361,7 +361,7 @@ dialog#customize button { background: var(--accent); color: #1b1300; border: 0; 
 #menu .menu-spin button { padding: 6px 12px; border: 1px solid var(--border); justify-content: center; }
 #menu .menu-spin button:first-of-type { margin-left: auto; }
 #menu .menu-spin button.active { background: var(--accent); color: #1b1300; border-color: var(--accent); }
-#menu .state { margin-left: auto; font-size: 11px; font-weight: 700; color: #1a1300; background: #ffe600; border-radius: 8px; padding: 1px 6px; }
+#menu .state { margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: #5b1a8f; border-radius: 8px; padding: 1px 6px; }
 #menu .state:empty { display: none; }
 #today-banner { transition: opacity 0.6s; }
 #today-banner.fade { opacity: 0; }
