@@ -281,11 +281,12 @@
     if (!eventText || ground || document.body.classList.contains("tour-mode") || document.body.classList.contains("clean-view")) return;
     eventBubble.textContent = eventText;
     eventBubble.hidden = false;
+    document.body.classList.add("bubble-on");
     eventBubble.classList.remove("fade");
     clearTimeout(bubbleTimer);
-    bubbleTimer = setTimeout(() => { eventBubble.classList.add("fade"); bubbleTimer = setTimeout(() => (eventBubble.hidden = true), 500); }, 5000);
+    bubbleTimer = setTimeout(() => { eventBubble.classList.add("fade"); bubbleTimer = setTimeout(() => { eventBubble.hidden = true; document.body.classList.remove("bubble-on"); }, 500); }, 5000);
   }
-  function hideEventBubble() { clearTimeout(bubbleTimer); eventBubble.hidden = true; }
+  function hideEventBubble() { clearTimeout(bubbleTimer); eventBubble.hidden = true; document.body.classList.remove("bubble-on"); }
   function setEventText(text) {
     if (text === eventText) return;
     eventText = text;

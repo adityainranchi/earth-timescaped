@@ -181,7 +181,7 @@
     if (/\b(stars?|constellations?|night sky|the sky|sky|polaris|pole star|planets?|milky way|zodiac)\b/.test(q)) it.add("sky");
     if (/\b(magnetic|true north|true south|geographic north|compass|poles?)\b|\bfrom (the )?(north|south)\b|\bnorth pole|south pole|how far.*\b(north|south)\b(?! america| korea| india| africa| pole star)/.test(q)) it.add("pole");
     if (/\b(coast(line)?s?|shore(line)?s?|shifted|shift|drifted|drift|moved|move|east|west|travell?ed|displace)/.test(q) && !/\b(east|west) of\b/.test(q)) it.add("coast");
-    if (/\b(sea[- ]level|water[- ]level|ocean level|sea (rise|rose|was)|flood(ed|ing)?|under ?water|submerged|risen|rise in (the )?sea|how much water)\b|\b(lower|higher|deeper|shallower) (was |were |is )?the (sea|ocean)s?\b|\b(sea|ocean)s? (was |were )?(lower|higher)\b/.test(q)) it.add("sea");
+    if (/\b(sea[- ]level|water[- ]level|ocean level|sea (rise|rose|was)|flood(ed|ing)?|under ?water|submerged|risen|rise in (the )?sea|how much water)\b|\b(lower|higher|deeper|shallower) (was |were |is )?the (sea|ocean)s?\b|\bhow (high|low|deep) (was|is|were|will) (the )?(sea|ocean)s?\b|\bsea (height|levels?)\b|\b(sea|ocean)s? (was |were )?(lower|higher)\b/.test(q)) it.add("sea");
     if (/\b(turn|rotate|spin|show|focus|focused|fly|go to|take me|centre|center|zoom|look at|point at)\b/.test(q)) it.add("show");
     if (/\b(where (was|is|will|would)|latitude|located|position|what was (at|here|there)|climate|tropic|equator|hot|cold)\b/.test(q)) it.add("where");
     if (/\b(stand|standing|ground view|horizon|elevation|altitude|height|mountains?|hills?)\b/.test(q)) it.add("stand");
